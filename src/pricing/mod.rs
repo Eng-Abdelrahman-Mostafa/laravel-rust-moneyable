@@ -171,6 +171,88 @@ impl LineItem {
         self.attributes.insert(key.into(), value.into());
         self
     }
+
+    /// The line key: what tells this line apart from others with the same id. See [`line_key`].
+    #[must_use]
+    pub fn key(&self) -> String {
+        line_key(&self.id, &self.attributes)
+    }
+}
+
+/// The key of a line: its id when it has no attributes, otherwise the id followed by the sorted
+/// attributes, `shirt?colour=red&size=L` (`%`, `?`, `&` and `=` inside the parts are
+/// percent-encoded). Two lines with the same id but other attributes are different lines; carts
+/// and refunds address them by this key.
+///
+/// ```
+/// use money::pricing::{LineItem, line_key};
+/// use money::Money;
+///
+/// let shirt = LineItem::new("shirt", "Shirt", Money::of("100", "EGP")?, 1)
+///     .attribute("size", "L")
+///     .attribute("colour", "red");
+/// assert_eq!(shirt.key(), "shirt?colour=red&size=L");
+/// assert_eq!(line_key("book", &Default::default()), "book");
+/// # Ok::<_, money::MoneyError>(())
+/// ```
+#[must_use]
+pub fn line_key(id: &str, attributes: &BTreeMap<String, String>) -> String {
+    fn escape(part: &str, out: &mut String) {
+        for c in part.chars() {
+            match c {
+                '%' => out.push_str("%25"),
+                '?' => out.push_str("%3F"),
+                '&' => out.push_str("%26"),
+                '=' => out.push_str("%3D"),
+                c => out.push(c),
+            }
+        }
+    }
+    let mut key = String::with_capacity(id.len());
+    escape(id, &mut key);
+    for (index, (name, value)) in attributes.iter().enumerate() {
+        key.push(if index == 0 { '?' } else { '&' });
+        escape(name, &mut key);
+        key.push('=');
+        escape(value, &mut key);
+    }
+    key
+}
+
+/// Find the line `target` names: the line whose [`line_key`] is `target`, otherwise the only
+/// line whose id is `target`.
+///
+/// # Errors
+///
+/// [`MoneyError::NotFound`] when nothing matches, [`MoneyError::Invalid`] when `target` is an id
+/// several lines share (they differ in attributes; address one by its key).
+pub(crate) fn find_line<'a, T>(
+    lines: impl IntoIterator<Item = &'a T>,
+    target: &str,
+    what: &str,
+    parts: impl Fn(&T) -> (&str, &BTreeMap<String, String>),
+) -> Result<usize>
+where
+    T: 'a,
+{
+    let mut by_id = Vec::new();
+    for (index, line) in lines.into_iter().enumerate() {
+        let (id, attributes) = parts(line);
+        if line_key(id, attributes) == target {
+            return Ok(index);
+        }
+        if id == target {
+            by_id.push(index);
+        }
+    }
+    match by_id.as_slice() {
+        [] => Err(MoneyError::NotFound(format!("{what} `{target}`"))),
+        [index] => Ok(*index),
+        _ => Err(MoneyError::invalid(format!(
+            "{} {what}s have the id `{target}` with other attributes; address one by its line key",
+            by_id.len()
+        ))),
+    }
 }
 
 /// A shipping charge to price with the lines.
@@ -492,6 +574,7 @@ impl Pricer {
             let subtotal = unit_price.times(quantity)?;
             priced.push(PricedLine {
                 id: line.id.clone(),
+                attributes: line.attributes.clone(),
                 name: line.name.clone(),
                 quantity: line.quantity,
                 unit_price,

@@ -37,7 +37,7 @@ use crate::discount::{
 };
 use crate::fee::MinimumCharge;
 use crate::fx::{Converter, ExchangeRate};
-use crate::pricing::{FeeCharge, LineItem, PriceBreakdown, Pricer, ShippingCharge};
+use crate::pricing::{FeeCharge, LineItem, PriceBreakdown, Pricer, ShippingCharge, find_line};
 use crate::{Currency, Money, MoneyError, Result, Rounding};
 
 /// A cart.
@@ -104,7 +104,8 @@ impl Cart {
         }
     }
 
-    /// Add an item. An item with the same id and attributes gains the quantity.
+    /// Add an item. An item with the same id and attributes (the same [line key](LineItem::key))
+    /// gains the quantity; other attributes make another line.
     ///
     /// # Errors
     ///
@@ -143,18 +144,28 @@ impl Cart {
         Ok(self)
     }
 
-    /// Set the quantity of the first item with this id (0 removes it). Lines that share an id
-    /// but differ in attributes are reached through [`Cart::items`].
+    /// The line `key` names: the line with that [line key](LineItem::key) (`shirt?size=L`), or
+    /// the only line with that id.
+    #[must_use]
+    pub fn line(&self, key: &str) -> Option<&LineItem> {
+        self.find(key).ok().map(|index| &self.items[index])
+    }
+
+    fn find(&self, key: &str) -> Result<usize> {
+        find_line(self.items.iter(), key, "cart item", |item| {
+            (item.id.as_str(), &item.attributes)
+        })
+    }
+
+    /// Set the quantity of a line (0 removes it). `key` is the line's [key](LineItem::key)
+    /// (`shirt?size=L`); an id names the line too when only one line has it.
     ///
     /// # Errors
     ///
-    /// [`MoneyError::NotFound`] for an unknown item.
-    pub fn update(&mut self, id: &str, quantity: u64) -> Result<&mut Self> {
-        let index = self
-            .items
-            .iter()
-            .position(|item| item.id == id)
-            .ok_or_else(|| MoneyError::NotFound(format!("cart item `{id}`")))?;
+    /// [`MoneyError::NotFound`] for an unknown line, [`MoneyError::Invalid`] for an id that
+    /// several lines share (they differ in attributes; pass the line key).
+    pub fn update(&mut self, key: &str, quantity: u64) -> Result<&mut Self> {
+        let index = self.find(key)?;
         if quantity == 0 {
             self.items.remove(index);
         } else {
@@ -163,10 +174,17 @@ impl Cart {
         Ok(self)
     }
 
-    /// Remove every item with this id; whether there was one.
-    pub fn remove(&mut self, id: &str) -> bool {
+    /// Remove lines; whether there was one. An id removes every line with that id (all its
+    /// variants); a [line key](LineItem::key) (`shirt?size=L`) removes that one line. To remove
+    /// only the attribute-less line of an id that has variants, `update(id, 0)`.
+    pub fn remove(&mut self, key: &str) -> bool {
         let before = self.items.len();
-        self.items.retain(|item| item.id != id);
+        self.items.retain(|item| item.id != key);
+        if before == self.items.len()
+            && let Some(index) = self.items.iter().position(|item| item.key() == key)
+        {
+            self.items.remove(index);
+        }
         before != self.items.len()
     }
 

@@ -67,15 +67,17 @@ The crate is published as `laravel-rust-moneyable`; its library name is `money`,
 Register the provider; it reads the `MONEY_*` variables, registers custom currencies, binds a
 `Converter`, adds the migrations and the commands:
 
-```rust
+```rust,no_run
 use laravel::Application;
 use money::MoneyServiceProvider;
 
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(MoneyServiceProvider::new());
-    })
-    .run()
+fn main() -> std::process::ExitCode {
+    Application::configure()
+        .with_providers(|providers| {
+            providers.add(MoneyServiceProvider::new());
+        })
+        .run()
+}
 ```
 
 ```env
@@ -264,13 +266,15 @@ MinimumCharge::new().with(Money::of("5", "EGP")?).check(&Money::of("4", "EGP")?)
 
 ## Currency conversion
 
-```rust
+```rust,no_run
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
 use money::fx::{Converter, ExchangeRate, StaticRates};
 use money::{Currency, Money};
 
 let converter = Converter::new(StaticRates::new().with(ExchangeRate::new(Currency::USD, Currency::EGP, "48.25")?));
 let conversion = converter.convert(&Money::of("10", "USD")?, Currency::EGP, None).await?;
 // conversion.converted = 482.50 EGP; conversion.rate is the snapshot to store with the order.
+# Ok(()) }
 ```
 
 Rates carry their day and provider, invert, chain (`then`) and convert exactly before one explicit
@@ -291,7 +295,8 @@ currency. Its JSON is stable (see `docs/API.md`).
 
 ## Ledgers and refunds
 
-```rust
+```rust,no_run
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
 use money::ledger::{AccountKey, DatabaseLedger, Ledger, Overdraft, Posting};
 use money::{Currency, Money};
 
@@ -303,6 +308,7 @@ ledger.set_overdraft(&AccountKey::new("student:42", "canteen", Currency::EGP),
 let spend = ledger.debit(&wallet, Posting::new(Money::of("120", "EGP")?).reference("order-9")).await?;
 ledger.reverse(spend.id, Some(Money::of("20", "EGP")?), None).await?;   // partial refund
 ledger.verify(&wallet).await?;
+# Ok(()) }
 ```
 
 Entries are never edited; debits check the balance under the account's row lock in the same
@@ -312,7 +318,8 @@ once, or everything left, and never refunds more than was paid.
 
 ## Cart (feature `cart`)
 
-```rust
+```rust,no_run
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
 use money::cart::{Cart, CartStore, DatabaseCartStore, ShippingRule};
 use money::discount::DatabaseRedemptions;
 use money::fee::MinimumCharge;
@@ -332,6 +339,30 @@ store.save(&cart).await?;
 let checkout = cart.checkout(&pricer, &DatabaseRedemptions::new(), &MinimumCharge::new()
     .with(Money::of("5", "EGP")?), "order-1001").await?;
 // charge checkout.total(); store the checkout JSON with the order.
+# Ok(()) }
+```
+
+Lines are keyed by id **and** attributes: adding the same id with the same attributes adds to the
+quantity, other attributes make another line. Each line has a key (`LineItem::key()`: the id, or
+`shirt?colour=red&size=L` when it has attributes) that `update`, `line` and
+`Refundable::refund_lines` take; a bare id still works while only one line has it, and is refused
+(instead of picking a line) when several do. `remove(id)` removes every line with the id,
+`remove(key)` one line.
+
+```rust
+use money::cart::Cart;
+use money::pricing::LineItem;
+use money::{Currency, Money};
+
+let mut cart = Cart::new("guest-42", Currency::EGP);
+let shirt = LineItem::new("shirt", "Shirt", Money::of("100", "EGP")?, 1);
+cart.add(shirt.clone().attribute("size", "M"))?;
+cart.add(shirt.clone().attribute("size", "L"))?;
+cart.update("shirt?size=L", 3)?;                // only the L line
+assert_eq!(cart.line("shirt?size=M").map(|line| line.quantity), Some(1));
+assert!(cart.update("shirt", 2).is_err());       // ambiguous: two lines have that id
+assert!(cart.remove("shirt?size=M"));
+# Ok::<_, money::MoneyError>(())
 ```
 
 Stores: `MemoryCartStore`, `SessionCartStore::new(session)`, `CacheCartStore` (any cache store)

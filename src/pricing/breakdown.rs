@@ -1,5 +1,7 @@
 //! The result of pricing: every figure, how it was reached, and a stable JSON shape.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::discount::Stage;
@@ -40,6 +42,9 @@ pub struct LineTax {
 pub struct PricedLine {
     /// The line id.
     pub id: String,
+    /// The line's attributes; with the id they make the line key ([`PricedLine::key`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: BTreeMap<String, String>,
     /// The line name.
     pub name: String,
     /// Units.
@@ -62,6 +67,14 @@ pub struct PricedLine {
     pub tax_total: Money,
     /// What the line costs, tax included, after every discount.
     pub total: Money,
+}
+
+impl PricedLine {
+    /// The line key ([`crate::pricing::line_key`]).
+    #[must_use]
+    pub fn key(&self) -> String {
+        super::line_key(&self.id, &self.attributes)
+    }
 }
 
 /// Shipping, priced.

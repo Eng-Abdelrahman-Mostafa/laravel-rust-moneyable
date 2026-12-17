@@ -40,3 +40,8 @@ pub use provider::MoneyServiceProvider;
 pub use rounding::Rounding;
 pub use settings::{MoneyConfig, MoneySettings};
 pub use tax::{Tax, TaxPolicy, TaxRule, TaxRules};
+
+/// Every code example in the README, compiled (and run where it can) as a doctest.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

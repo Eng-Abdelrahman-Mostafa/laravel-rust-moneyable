@@ -4,6 +4,24 @@ All notable changes to this crate are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows semantic versioning
 (public types listed in `docs/API.md` change only with a minor version while in `0.x`).
 
+## [Unreleased]
+
+### Fixed
+
+- Cart lines are keyed by id **and** attributes everywhere, as `Cart::add` already did.
+  `Cart::update` used to change the first line with the id, so with two sizes of one shirt it
+  could change the wrong size; it now takes the line key (`shirt?size=L`), or an id only one line
+  has, and refuses an id several lines share instead of guessing. `Cart::remove` also takes a key
+  (one line); an id still removes every line with it. `Refundable::refund_lines` resolves lines the
+  same way, so refunding "the L shirt" no longer refunds the M one.
+
+### Added
+
+- `LineItem::key()`, `pricing::line_key(id, &attributes)` and `Cart::line(key)`.
+- `PricedLine`, `RefundLineState` and `RefundLine` carry the line's `attributes` (left out of the
+  JSON when empty, so stored breakdowns still read) and a `key()`.
+- Every README example is compiled as a doctest.
+
 ## [0.1.1] - 2026-12-17
 
 ### Changed

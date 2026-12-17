@@ -353,9 +353,106 @@ fn lines_with_the_same_id_but_other_attributes_price_and_reconcile() {
     assert_eq!(breakdown.discount_total, egp("30"));
     let lines: i64 = breakdown.lines.iter().map(|line| line.total.minor()).sum();
     assert_eq!(lines, breakdown.total.minor());
-    // `update` changes the first line with the id; `remove` removes all of them.
-    cart.update("shirt", 3).unwrap();
-    assert_eq!(cart.items[0].quantity, 3);
+    // A shared id doesn't name one line: `update` refuses it instead of picking the first.
+    assert!(matches!(
+        cart.update("shirt", 3),
+        Err(crate::MoneyError::Invalid(_))
+    ));
+    assert_eq!(cart.units(), 3);
+    // An id the lines share removes every variant.
     assert!(cart.remove("shirt"));
     assert!(cart.is_empty());
+}
+
+#[test]
+fn lines_are_keyed_by_id_and_attributes() {
+    let mut cart = Cart::new("c", Currency::EGP);
+    cart.add(LineItem::new("shirt", "Shirt", egp("100"), 1).attribute("size", "M"))
+        .unwrap();
+    cart.add(
+        LineItem::new("shirt", "Shirt", egp("100"), 2)
+            .attribute("size", "L")
+            .attribute("colour", "red"),
+    )
+    .unwrap();
+    cart.add(LineItem::new("shirt", "Shirt", egp("100"), 1).attribute("size", "M"))
+        .unwrap();
+    let keys: Vec<String> = cart.items.iter().map(LineItem::key).collect();
+    assert_eq!(keys, ["shirt?size=M", "shirt?colour=red&size=L"]);
+    assert_eq!(cart.items[0].quantity, 2, "same id and attributes merge");
+
+    // Each operation reaches the line its key names, whatever its position.
+    cart.update("shirt?colour=red&size=L", 5).unwrap();
+    assert_eq!(cart.items[0].quantity, 2);
+    assert_eq!(cart.items[1].quantity, 5);
+    assert_eq!(cart.line("shirt?size=M").unwrap().quantity, 2);
+    assert!(cart.line("shirt").is_none(), "ambiguous ids name no line");
+    assert!(matches!(
+        cart.update("shirt?size=S", 1),
+        Err(crate::MoneyError::NotFound(_))
+    ));
+    cart.update("shirt?size=M", 0).unwrap();
+    assert_eq!(cart.items.len(), 1);
+    // With one line left the id names it again.
+    cart.update("shirt", 7).unwrap();
+    assert_eq!(cart.items[0].quantity, 7);
+    assert_eq!(cart.line("shirt").unwrap().key(), "shirt?colour=red&size=L");
+
+    // `remove` takes a key too and leaves the other variants alone.
+    cart.add(LineItem::new("shirt", "Shirt", egp("100"), 1))
+        .unwrap();
+    cart.add(LineItem::new("shirt", "Shirt", egp("100"), 1).attribute("size", "S"))
+        .unwrap();
+    assert!(cart.remove("shirt?size=S"));
+    assert!(!cart.remove("shirt?size=S"));
+    assert_eq!(cart.items.len(), 2);
+    // The attribute-less line's key is its id: `update` reaches exactly it, `remove` every
+    // variant.
+    cart.update("shirt", 0).unwrap();
+    assert_eq!(cart.items.len(), 1);
+    assert_eq!(cart.items[0].key(), "shirt?colour=red&size=L");
+    cart.add(LineItem::new("shirt", "Shirt", egp("100"), 1))
+        .unwrap();
+    assert!(cart.remove("shirt"));
+    assert!(cart.is_empty());
+
+    // Separators inside ids and attributes can't forge another line's key.
+    let tricky = LineItem::new("a?b", "A", egp("1"), 1).attribute("k&x", "v=1%");
+    assert_eq!(tricky.key(), "a%3Fb?k%26x=v%3D1%25");
+    cart.add(tricky).unwrap();
+    cart.add(LineItem::new("a", "A", egp("1"), 1).attribute("b", ""))
+        .unwrap();
+    assert!(cart.line("a%3Fb?k%26x=v%3D1%25").is_some());
+    assert_eq!(cart.line("a?b=").unwrap().id, "a");
+    assert!(cart.line("a?b").is_some(), "the only line with that id");
+}
+
+#[test]
+fn checkout_lines_keep_their_attributes_and_refund_by_key() {
+    use crate::ledger::Refundable;
+
+    let mut cart = Cart::new("c", Currency::EGP);
+    cart.add(LineItem::new("shirt", "Shirt", egp("100"), 1).attribute("size", "M"))
+        .unwrap();
+    cart.add(LineItem::new("shirt", "Shirt", egp("200"), 2).attribute("size", "L"))
+        .unwrap();
+    let breakdown = cart.price(&pricer()).unwrap();
+    let keys: Vec<String> = breakdown.lines.iter().map(|line| line.key()).collect();
+    assert_eq!(keys, ["shirt?size=M", "shirt?size=L"]);
+    let json = serde_json::to_value(&breakdown).unwrap();
+    assert_eq!(json["lines"][1]["attributes"]["size"], "L");
+
+    let mut order = Refundable::from_breakdown(&breakdown).unwrap();
+    assert!(matches!(
+        order.refund_lines(&[("shirt", 1)], false, None),
+        Err(crate::MoneyError::Invalid(_))
+    ));
+    let refund = order
+        .refund_lines(&[("shirt?size=L", 1)], false, None)
+        .unwrap();
+    assert_eq!(refund.lines[0].id, "shirt");
+    assert_eq!(refund.lines[0].attributes["size"], "L");
+    assert_eq!(refund.amount, breakdown.lines[1].total.split(2).unwrap()[0]);
+    assert_eq!(order.lines[0].refunded_quantity, 0);
+    assert_eq!(order.lines[1].refunded_quantity, 1);
 }
