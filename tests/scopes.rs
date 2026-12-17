@@ -142,7 +142,10 @@ async fn exercise(tenancy: Tenancy, per_tenant: bool) {
     // shared one otherwise.
     let in_central = tenant_rows_in_central_database().await;
     if per_tenant {
-        assert_eq!(in_central, 0, "tenant rows leaked into the central database");
+        assert_eq!(
+            in_central, 0,
+            "tenant rows leaked into the central database"
+        );
     } else {
         assert!(in_central > 0);
     }
@@ -246,14 +249,20 @@ async fn exercise(tenancy: Tenancy, per_tenant: bool) {
 #[laravel::test]
 async fn one_shared_database_keeps_owners_apart() {
     for backend in Backend::available() {
-        run(backend, "none", "mshared", None, None, |tenancy| exercise(tenancy, false)).await;
+        run(backend, "none", "mshared", None, None, |tenancy| {
+            exercise(tenancy, false)
+        })
+        .await;
     }
 }
 
 #[laravel::test]
 async fn a_database_per_tenant_keeps_owners_apart() {
     for backend in Backend::available() {
-        run(backend, "database", "mpertenant", None, None, |tenancy| exercise(tenancy, true)).await;
+        run(backend, "database", "mpertenant", None, None, |tenancy| {
+            exercise(tenancy, true)
+        })
+        .await;
     }
 }
 
