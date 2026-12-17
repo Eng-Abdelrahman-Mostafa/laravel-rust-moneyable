@@ -262,10 +262,9 @@ impl MoneySettings {
         #[cfg(feature = "tenancy")]
         if let Some(tenant) = tenancy::current()
             && let Some(overrides) = tenant.data.get("money")
+            && let Err(error) = settings.apply(overrides)
         {
-            if let Err(error) = settings.apply(overrides) {
-                tracing::warn!(tenant = %tenant.id, %error, "ignoring invalid money settings of the tenant");
-            }
+            tracing::warn!(tenant = %tenant.id, %error, "ignoring invalid money settings of the tenant");
         }
         settings
     }

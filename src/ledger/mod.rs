@@ -106,6 +106,7 @@ impl Overdraft {
         }
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn kind(&self) -> &'static str {
         match self {
             Overdraft::None => "none",
@@ -114,6 +115,7 @@ impl Overdraft {
         }
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn from_parts(
         kind: &str,
         limit: Option<i64>,
@@ -168,6 +170,7 @@ pub enum Direction {
 }
 
 impl Direction {
+    #[cfg(feature = "database")]
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Direction::Credit => "credit",
@@ -175,6 +178,7 @@ impl Direction {
         }
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn parse(text: &str) -> Result<Direction> {
         match text {
             "credit" => Ok(Direction::Credit),

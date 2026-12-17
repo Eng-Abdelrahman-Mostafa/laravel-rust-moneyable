@@ -4,6 +4,8 @@
 #![warn(missing_docs)]
 
 mod bag;
+#[cfg(feature = "cart")]
+pub mod cart;
 mod clock;
 pub mod currency;
 #[cfg(feature = "database")]
