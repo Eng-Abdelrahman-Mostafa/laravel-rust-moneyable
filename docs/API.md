@@ -109,7 +109,7 @@ money; it is the rate snapshot.
 Providers: `StaticRates` (table, inverse, triangulation through `.base(currency)`),
 `ChainRates` (first that answers), `CachedRates` (framework cache, 12 h TTL, 30-day stale
 fallback), `HttpRates` (open.er-api / frankfurter JSON), `DatabaseRates` (`money_exchange_rates`,
-`database` feature; `DatabaseRates::store(&rate)`).
+`database` feature; `DatabaseRates::new().scope(scope).put(&rate)`, `DatabaseRates::store(&rate)` for the current scope, central fallback unless `without_central_fallback()`).
 
 ## Taxes — `money::tax`
 

@@ -189,10 +189,47 @@ the applied coupons and any rate snapshots, and stamps the time.
 ## Settings and tenancy (R-I2)
 
 `MoneySettings { currency, locale, rounding, prices_include_tax, tax_preset, tax_region,
-tax_registered }`.
-`MoneySettings::current()` starts from `MoneyConfig`; with the `tenancy` feature, the current
-tenant's `data.money` object overrides any of the fields (dirty currencies go through
-`Currency::resolve`).
+tax_registered, tax_rules }` (`tax_rules: Option<TaxRules>` replaces the preset when set).
+
+- `MoneySettings::resolve(&Scope)` layers `MoneyConfig`, then the registered `SettingsProviders`
+  for group `money` (`overrides::SettingsProviders::resolve(owner, "money")`: central values,
+  then the tenant's except centrally locked keys), then `apply`s the result; a value that doesn't
+  parse is an error naming `money.<key>`. `resolve_with(config, providers, owner)` is the same
+  without the container.
+- `MoneyServiceProvider::settings(provider)` adds providers (later wins) and registers the
+  `SettingsProviders` singleton; with none, `SettingsProviders::defaults()` (the tenant's
+  `data.money` through `TenantDataSettings` with the `tenancy` feature), which keeps 0.1.2's
+  behaviour.
+- `MoneySettings::current()` stays synchronous: it returns the `MoneySettings` that
+  `settings::SettingsBootstrapper` (a laravel-rust-tenants bootstrapper) stored in the tenant
+  scope, else the configuration and the tenant's `data.money` as before. The bootstrapper
+  resolves `Scope::Tenant(id)` while the scope is being built: a task-local marks the tenant as
+  "being bootstrapped" so `Scope::Tenant` of that tenant runs on the scope's connection instead of
+  entering the tenant again (which would recurse into the bootstrappers). A failed resolve (a
+  tenant database without the settings table yet) logs a warning and leaves the fallback.
+
+## Scopes and owners (R-I3)
+
+- `Scope { Current, Central, Tenant(id) }` picks whose records a store touches; `Owner { Central,
+  Tenant(id) }` is the resolved owner, stored as `tenant_id` (`''` for central).
+- Every database store (`DatabaseRates`, `DatabaseRedemptions`, `DatabaseCartStore`,
+  `DatabaseLedger`) has a `scope` field (default `Current`). Each call computes the owner first,
+  then runs all of its SQL inside `Scope::run`, which enters the central context
+  (`Tenancy::central`) or the tenant (`Tenancy::run` after a store lookup; an unknown tenant is
+  `MoneyError::NotFound`), and every statement filters and writes `tenant_id`. Queries are built
+  inside the scope because `db::query!` binds the scope's default connection when it's called.
+- So one code path covers every layout: no tenancy (everything central), one shared database
+  (rows told apart by `tenant_id`), a database or schema per tenant (the tenant's connection; the
+  column is the tenant's id there too, harmless and useful when moving tenants between layouts).
+- Unique keys include the owner: rates `(tenant_id, base, quote, effective_on)` index, coupon usage
+  primary key `(tenant_id, code)`, redemption unique `(tenant_id, code, reference)`, cart primary
+  key `(tenant_id, id)`, ledger account unique `(tenant_id, owner, purse, currency)`. Index names
+  are short and explicit (MySQL's 64-character limit).
+- `DatabaseRates` falls back to central rates for a tenant lookup (direct, then inverse, in the
+  tenant's rates first); `without_central_fallback()` turns it off.
+- Upgrade migration `2026_12_17_000005_add_tenant_id_to_money_tables`: adds the column with
+  default `''` (existing rows central); with the `tenancy` feature, when it runs inside a tenant
+  (`tenants:migrate`) it sets `tenant_id` to that tenant on the rows still `''`.
 
 ## Database (R-P2, R-I3)
 
