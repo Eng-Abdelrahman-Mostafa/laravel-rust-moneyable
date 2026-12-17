@@ -315,3 +315,52 @@ async fn upgrading_a_tenant_database_marks_its_rows() {
         .await;
     }
 }
+
+#[laravel::test]
+async fn upgrading_a_shared_database_keeps_its_rows_central() {
+    for backend in Backend::available() {
+        run(
+            backend,
+            "none",
+            "mupshared",
+            None,
+            Some(legacy_migrations),
+            |tenancy| async move {
+                let tenant = provision(&tenancy, Tenant::new(0_i64)).await;
+                let now = laravel::now().timestamp();
+                laravel::db::query!(
+                    "INSERT INTO money_ledger_accounts (owner, purse, currency, balance, overdraft, created_at, updated_at) VALUES ('user:1', 'wallet', 'EGP', 4200, 'none', {now}, {now})"
+                )
+                .insert()
+                .await
+                .unwrap();
+                // Migrated from inside a tenant scope, on the shared connection.
+                tenancy
+                    .run(tenant.clone(), async {
+                        let migrations = money::migrations::tenant();
+                        laravel_database::db::migrations::Migrator {
+                            connection: laravel::db::default_connection().unwrap(),
+                            migrations: &migrations,
+                        }
+                        .migrate(|_| {})
+                        .await
+                        .unwrap();
+                    })
+                    .await
+                    .unwrap();
+                let owner = laravel::db::query!("SELECT tenant_id FROM money_ledger_accounts")
+                    .scalar::<String>()
+                    .await
+                    .unwrap();
+                assert_eq!(owner.as_deref(), Some(""), "the old row stays central");
+                let balance = DatabaseLedger::new()
+                    .scope(Scope::Central)
+                    .balance(&wallet())
+                    .await
+                    .unwrap();
+                assert_eq!(balance.minor(), 4200);
+            },
+        )
+        .await;
+    }
+}

@@ -166,7 +166,8 @@ pub mod tenancy_app {
     }
 
     /// Run `test` in an application on `backend` with `isolation` (`none` or `database`);
-    /// `settings` is the money settings provider (none: the defaults).
+    /// `settings` is the money settings provider (none: the defaults); `tenant_migrations`
+    /// replaces the money migrations (of each tenant, or of the shared database).
     pub async fn run<F, Fut>(
         backend: Backend,
         isolation: &str,
@@ -224,7 +225,15 @@ pub mod tenancy_app {
             admin.drop_database(&central).await.unwrap();
             admin.create_database(&central).await.unwrap();
             let mut migrations = tenancy::migrations::central();
-            migrations.add(money::migrations::central());
+            // With one shared database, `tenant_migrations` (when given) are the central money tables.
+            match (per_tenant, tenant_migrations) {
+                (false, Some(make)) => {
+                    migrations.add(make());
+                }
+                _ => {
+                    migrations.add(money::migrations::central());
+                }
+            }
             migrations.add(money::migrations::settings_table());
             tenancy::testing::fresh_central(&tenancy, &migrations)
                 .await

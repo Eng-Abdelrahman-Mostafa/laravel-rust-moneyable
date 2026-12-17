@@ -87,8 +87,13 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
         })
         .await?;
 
+    // Inside a tenant that has its own database or schema (`tenants:migrate`), the rows already
+    // there are that tenant's. On the central connection (one shared database) they stay central.
     #[cfg(feature = "tenancy")]
-    if let Some(tenant) = tenancy::current_id() {
+    if let Some(tenant) = tenancy::current_id()
+        && let Ok(tenancy) = tenancy::Tenancy::current_instance().await
+        && laravel::db::manager().default_connection_name() != tenancy.central_connection()
+    {
         let tenant = tenant.to_string();
         for table in [
             "money_exchange_rates",
