@@ -229,19 +229,31 @@ mod database {
     use laravel::time::Timestamp;
 
     use super::{Cart, CartStore};
+    use crate::scope::Scope;
     use crate::{MoneyError, Result};
 
     /// Carts in the `money_carts` table (a JSON payload, the owner, an optional expiry).
-    #[derive(Debug, Clone, Copy, Default)]
+    ///
+    /// Carts belong to an owner ([`Scope`]): a cart id of the central application and the same id
+    /// of a tenant are different carts, also in one shared database.
+    #[derive(Debug, Clone, Default)]
     pub struct DatabaseCartStore {
         ttl: Option<Duration>,
+        scope: Scope,
     }
 
     impl DatabaseCartStore {
-        /// Carts that never expire.
+        /// Carts that never expire, of the current owner.
         #[must_use]
         pub fn new() -> DatabaseCartStore {
-            DatabaseCartStore { ttl: None }
+            DatabaseCartStore::default()
+        }
+
+        /// Whose carts: [`Scope::Current`] (default), [`Scope::Central`] or a tenant's.
+        #[must_use]
+        pub fn scope(mut self, scope: Scope) -> Self {
+            self.scope = scope;
+            self
         }
 
         /// Carts that expire this long after their last save.
@@ -258,28 +270,34 @@ mod database {
         /// The database's errors.
         pub async fn latest_for(&self, owner: &str) -> Result<Option<Cart>> {
             let (owner, now) = (owner.to_owned(), crate::clock::now());
-            let row = db::query!(
-                "SELECT payload FROM money_carts WHERE owner = {owner} AND (expires_at IS NULL OR expires_at > {now}) ORDER BY updated_at DESC, id DESC LIMIT 1"
+            let tenant = self.scope.owner().key().to_owned();
+            let row = self.scope.run(db::query!(
+                "SELECT payload FROM money_carts WHERE tenant_id = {tenant} AND owner = {owner} AND (expires_at IS NULL OR expires_at > {now}) ORDER BY updated_at DESC, id DESC LIMIT 1"
             )
             .use_write_connection()
-            .select_one()
-            .await?;
+            .select_one())
+            .await??;
             row.map(|row| read(&row.try_get::<String>("payload")?))
                 .transpose()
         }
 
-        /// Delete expired carts; how many.
+        /// Delete this owner's expired carts; how many.
         ///
         /// # Errors
         ///
         /// The database's errors.
         pub async fn prune(&self) -> Result<u64> {
             let now = crate::clock::now();
-            Ok(db::query!(
-                "DELETE FROM money_carts WHERE expires_at IS NOT NULL AND expires_at <= {now}"
-            )
-            .delete()
-            .await?)
+            let tenant = self.scope.owner().key().to_owned();
+            Ok(self
+                .scope
+                .run(
+                    db::query!(
+                        "DELETE FROM money_carts WHERE tenant_id = {tenant} AND expires_at IS NOT NULL AND expires_at <= {now}"
+                    )
+                    .delete(),
+                )
+                .await??)
         }
     }
 
@@ -292,12 +310,17 @@ mod database {
     impl CartStore for DatabaseCartStore {
         async fn load(&self, id: &str) -> Result<Option<Cart>> {
             let (id, now) = (id.to_owned(), crate::clock::now());
-            let row = db::query!(
-                "SELECT payload FROM money_carts WHERE id = {id} AND (expires_at IS NULL OR expires_at > {now})"
-            )
-            .use_write_connection()
-            .select_one()
-            .await?;
+            let tenant = self.scope.owner().key().to_owned();
+            let row = self
+                .scope
+                .run(
+                    db::query!(
+                        "SELECT payload FROM money_carts WHERE tenant_id = {tenant} AND id = {id} AND (expires_at IS NULL OR expires_at > {now})"
+                    )
+                    .use_write_connection()
+                    .select_one(),
+                )
+                .await??;
             row.map(|row| read(&row.try_get::<String>("payload")?))
                 .transpose()
         }
@@ -318,32 +341,37 @@ mod database {
                 ),
                 None => None,
             };
-            db::transaction(async move |tx: &mut Transaction<'_>| {
+            let tenant = self.scope.owner().key().to_owned();
+            self.scope.run(db::transaction(async move |tx: &mut Transaction<'_>| {
                 let updated = db::query!(
                     tx,
-                    "UPDATE money_carts SET owner = {owner}, payload = {payload}, expires_at = {expires_at}, updated_at = {now} WHERE id = {id}"
+                    "UPDATE money_carts SET owner = {owner}, payload = {payload}, expires_at = {expires_at}, updated_at = {now} WHERE tenant_id = {tenant} AND id = {id}"
                 )
                 .update()
                 .await?;
                 if updated == 0 {
                     db::query!(
                         tx,
-                        "INSERT INTO money_carts (id, owner, payload, expires_at, created_at, updated_at) VALUES ({id}, {owner}, {payload}, {expires_at}, {now}, {now})"
+                        "INSERT INTO money_carts (tenant_id, id, owner, payload, expires_at, created_at, updated_at) VALUES ({tenant}, {id}, {owner}, {payload}, {expires_at}, {now}, {now})"
                     )
                     .insert()
                     .await?;
                 }
                 Ok(())
-            })
-            .await?;
+            }))
+            .await??;
             Ok(())
         }
 
         async fn forget(&self, id: &str) -> Result<()> {
             let id = id.to_owned();
-            db::query!("DELETE FROM money_carts WHERE id = {id}")
-                .delete()
-                .await?;
+            let tenant = self.scope.owner().key().to_owned();
+            self.scope
+                .run(
+                    db::query!("DELETE FROM money_carts WHERE tenant_id = {tenant} AND id = {id}")
+                        .delete(),
+                )
+                .await??;
             Ok(())
         }
     }

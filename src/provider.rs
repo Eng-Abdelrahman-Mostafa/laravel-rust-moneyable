@@ -179,6 +179,9 @@ pub struct FetchRates {
     /// Save the rates in `money_exchange_rates`.
     #[arg(long)]
     store: bool,
+    /// Whose rates `--store` writes: `current` (default), `central` or `tenant:<id>`.
+    #[arg(long, default_value = "current")]
+    scope: String,
 }
 
 #[laravel::console::command]
@@ -221,8 +224,16 @@ impl FetchRates {
         if self.store {
             #[cfg(feature = "database")]
             {
-                crate::fx::DatabaseRates::store_all(&rates).await?;
-                console.info(format!("{} rates stored", rates.len()));
+                let scope = crate::Scope::parse(&self.scope)?;
+                crate::fx::DatabaseRates::new()
+                    .scope(scope.clone())
+                    .put_all(&rates)
+                    .await?;
+                console.info(format!(
+                    "{} rates stored for {}",
+                    rates.len(),
+                    scope.owner()
+                ));
             }
             #[cfg(not(feature = "database"))]
             return Err(MoneyError::invalid("--store needs a database backend feature").into());
