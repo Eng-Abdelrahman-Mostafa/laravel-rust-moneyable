@@ -240,7 +240,7 @@ mod database {
                 .usage_limit
                 .map(|limit| i64::try_from(limit).unwrap_or(i64::MAX));
             let per_customer = coupon.rules.per_customer_limit;
-            let outcome = db::transaction(async move |tx: &mut Transaction<'_>| -> laravel::Result<std::result::Result<Redemption, crate::MoneyError>> {
+            db::transaction(async move |tx: &mut Transaction<'_>| -> laravel::Result<std::result::Result<Redemption, crate::MoneyError>> {
                 let now = laravel::now().timestamp();
                 // The counter row exists once; a concurrent insert of the same code loses on the
                 // primary key and is ignored.
@@ -326,8 +326,7 @@ mod database {
                     redeemed_at: now,
                 }))
             })
-            .await?;
-            outcome
+            .await?
         }
 
         async fn release(&self, code: &str, reference: &str) -> Result<bool> {

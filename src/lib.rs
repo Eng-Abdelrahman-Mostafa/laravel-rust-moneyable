@@ -15,15 +15,18 @@ pub mod format;
 pub mod fx;
 mod money;
 mod precise;
+pub mod pricing;
 pub mod rounding;
 pub mod tax;
 
 pub use bag::MoneyBag;
 pub use currency::{Currency, CurrencyInfo};
 pub use decimal::Percent;
+pub use discount::{Coupon, Discount};
 pub use error::{MoneyError, Result};
 pub use fx::{Converter, ExchangeRate, Rate, RateProvider};
 pub use money::Money;
 pub use precise::PreciseMoney;
+pub use pricing::{LineItem, PriceBreakdown, Priceable, Pricer};
 pub use rounding::Rounding;
 pub use tax::{Tax, TaxPolicy, TaxRule, TaxRules};

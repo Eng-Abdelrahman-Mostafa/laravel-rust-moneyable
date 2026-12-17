@@ -95,10 +95,6 @@ impl PreciseMoney {
         self.denominator.is_one()
     }
 
-    pub(crate) fn parts(&self) -> (&BigInt, &BigInt) {
-        (&self.numerator, &self.denominator)
-    }
-
     fn check(&self, other: &PreciseMoney) -> Result<()> {
         if self.currency == other.currency {
             Ok(())

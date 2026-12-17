@@ -118,3 +118,18 @@ impl From<laravel::numeric::ParseDecimalError> for MoneyError {
 
 /// The crate's result type.
 pub type Result<T, E = MoneyError> = std::result::Result<T, E>;
+
+#[cfg(test)]
+mod conversion_tests {
+    use super::MoneyError;
+
+    fn handler() -> laravel::Result<()> {
+        Err(MoneyError::Overflow)?;
+        Ok(())
+    }
+
+    #[test]
+    fn money_errors_become_framework_errors() {
+        assert!(handler().is_err());
+    }
+}

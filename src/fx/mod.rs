@@ -95,7 +95,7 @@ impl ExchangeRate {
     ///
     /// [`MoneyError::Invalid`] for a rate that isn't positive.
     pub fn from_decimal(from: Currency, to: Currency, rate: Decimal) -> Result<ExchangeRate> {
-        if to_big(&rate) <= bigdecimal::BigDecimal::from(0) {
+        if to_big(&rate).sign() != bigdecimal::num_bigint::Sign::Plus {
             return Err(MoneyError::invalid("an exchange rate must be positive"));
         }
         Ok(ExchangeRate {

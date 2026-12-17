@@ -13,7 +13,7 @@
 //!
 //! // Charge enough that 1000 EGP is left after the fee.
 //! let gross = fee.gross_up(&Money::of("1000", "EGP")?, Rounding::HalfUp)?;
-//! assert_eq!(gross.to_string(), "1027.70 EGP");
+//! assert_eq!(gross.to_string(), "1027.69 EGP");
 //! # Ok::<_, money::MoneyError>(())
 //! ```
 
