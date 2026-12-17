@@ -110,6 +110,37 @@ async fn the_database_ledger_posts_reverses_and_transfers() {
         assert_eq!(entries[0].reversed, egp("200"));
         ledger.verify(&wallet).await.unwrap();
         ledger.verify(&school).await.unwrap();
+        assert!(matches!(
+            ledger
+                .transfer(&school, &school, Posting::new(egp("1")))
+                .await,
+            Err(MoneyError::Invalid(_))
+        ));
+        // A refused credit leg rolls the debit back.
+        ledger
+            .credit(&school, Posting::new(egp("1")).idempotency_key("t-9"))
+            .await
+            .unwrap();
+        let before = ledger.balance(&school).await.unwrap();
+        let payer = AccountKey::new("student:2", "wallet", Currency::EGP);
+        ledger
+            .credit(&payer, Posting::new(egp("10")))
+            .await
+            .unwrap();
+        assert!(
+            ledger
+                .transfer(
+                    &payer,
+                    &school,
+                    Posting::new(egp("5")).idempotency_key("t-9")
+                )
+                .await
+                .is_err()
+        );
+        assert_eq!(ledger.balance(&payer).await.unwrap(), egp("10"));
+        assert_eq!(ledger.balance(&school).await.unwrap(), before);
+        ledger.verify(&payer).await.unwrap();
+        ledger.verify(&school).await.unwrap();
         assert_eq!(
             ledger
                 .balance(&AccountKey::new("nobody", "wallet", Currency::EGP))

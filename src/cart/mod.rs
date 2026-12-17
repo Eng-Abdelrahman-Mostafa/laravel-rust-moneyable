@@ -32,7 +32,9 @@ pub use shipping::{Parcel, ShippingKind, ShippingQuote, ShippingRule, WeightTier
 pub use store::DatabaseCartStore;
 pub use store::{CacheCartStore, CartStore, MemoryCartStore, SessionCartStore};
 
-use crate::discount::{Coupon, CouponContext, CouponRedemptions, Discount, StackingPolicy};
+use crate::discount::{
+    Coupon, CouponContext, CouponRedemptions, CouponRejection, Discount, StackingPolicy,
+};
 use crate::fee::MinimumCharge;
 use crate::fx::{Converter, ExchangeRate};
 use crate::pricing::{FeeCharge, LineItem, PriceBreakdown, Pricer, ShippingCharge};
@@ -141,7 +143,8 @@ impl Cart {
         Ok(self)
     }
 
-    /// Set an item's quantity (0 removes it).
+    /// Set the quantity of the first item with this id (0 removes it). Lines that share an id
+    /// but differ in attributes are reached through [`Cart::items`].
     ///
     /// # Errors
     ///
@@ -363,17 +366,12 @@ impl Cart {
     }
 
     fn coupon_context(&self, coupon: &Coupon, subtotal: Money, uses: (u64, u64)) -> CouponContext {
-        let eligible = if coupon.discount.scope.covers_shipping() {
-            !self.shipping_rules.is_empty()
-        } else {
-            self.items.iter().any(|item| {
-                item.discountable
-                    && coupon
-                        .discount
-                        .scope
-                        .covers(&item.id, item.category.as_deref())
-            })
-        };
+        let scope = &coupon.discount.scope;
+        let eligible = self
+            .items
+            .iter()
+            .any(|item| item.discountable && scope.covers(&item.id, item.category.as_deref()))
+            || (scope.covers_shipping() && !self.shipping_rules.is_empty());
         let mut context = CouponContext::new(subtotal)
             .at(crate::clock::now())
             .uses(uses.0, uses.1)
@@ -434,8 +432,9 @@ impl Cart {
         before != self.coupons.len()
     }
 
-    /// Freeze the cart for payment: re-check every coupon (time windows, limits, minimums) and
-    /// redeem it for `reference`, price the cart, refuse an empty cart or a total below the
+    /// Freeze the cart for payment: re-check every coupon (time windows, minimums, eligibility)
+    /// and redeem it atomically for `reference` (limits are enforced there; retrying with the same
+    /// reference keeps the earlier redemption), price the cart, refuse an empty cart or a total below the
     /// minimum charge, and snapshot the lines, the breakdown, the coupons and the time. When a
     /// step fails after redemptions, they are released.
     ///
@@ -457,7 +456,16 @@ impl Cart {
             let uses = redemptions
                 .uses(&coupon.code, self.customer.as_deref())
                 .await?;
-            self.check_coupon(coupon, pricer, uses)?;
+            match self.check_coupon(coupon, pricer, uses) {
+                // Usage limits are decided by the atomic redemption below, which also lets a
+                // retried checkout with the same reference keep its own earlier redemption.
+                Err(MoneyError::Coupon {
+                    reason:
+                        CouponRejection::UsageLimitReached | CouponRejection::CustomerLimitReached,
+                    ..
+                }) => {}
+                other => other?,
+            }
         }
         let breakdown = self.price(pricer)?;
         minimum.check(&breakdown.total)?;

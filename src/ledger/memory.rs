@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{Money, MoneyError, Result};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct State {
     accounts: Vec<Account>,
     entries: Vec<Entry>,
@@ -200,22 +200,19 @@ impl Ledger for MemoryLedger {
         if from.currency != to.currency {
             return Err(MoneyError::mismatch(from.currency, to.currency));
         }
-        let mut state = self.lock();
-        let source = state.open(from, Overdraft::None)?;
-        let target = state.open(to, Overdraft::None)?;
-        // Check the debit first so a refusal changes nothing.
-        let account = &state.accounts[source];
-        posting.check(account.key.currency)?;
-        if posting.idempotency_key.is_none() {
-            next_balance(
-                &account.balance,
-                &account.overdraft,
-                Direction::Debit,
-                &posting.amount,
-            )?;
+        if from == to {
+            return Err(MoneyError::invalid(
+                "a transfer needs two different accounts",
+            ));
         }
-        let debit = state.post(source, Direction::Debit, &posting, None)?;
-        let credit = state.post(target, Direction::Credit, &posting, None)?;
+        let mut state = self.lock();
+        // Work on a copy so a refusal of either leg changes nothing.
+        let mut next = state.clone();
+        let source = next.open(from, Overdraft::None)?;
+        let target = next.open(to, Overdraft::None)?;
+        let debit = next.post(source, Direction::Debit, &posting, None)?;
+        let credit = next.post(target, Direction::Credit, &posting, None)?;
+        *state = next;
         Ok((debit, credit))
     }
 

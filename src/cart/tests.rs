@@ -209,6 +209,12 @@ fn coupons_are_checked_stacked_and_redeemed_at_checkout() {
         );
         assert_eq!(redemptions.uses("PENS", None).await.unwrap().0, 1);
 
+        // Retrying the first order's checkout keeps its own redemption.
+        cart.checkout(&pricer(), &redemptions, &MinimumCharge::new(), "order-1")
+            .await
+            .unwrap();
+        assert_eq!(redemptions.uses("TEN", None).await.unwrap().0, 1);
+
         checkout.release(&redemptions).await.unwrap();
         assert_eq!(redemptions.uses("TEN", None).await.unwrap().0, 0);
 
@@ -292,4 +298,64 @@ fn carts_merge_and_round_trip() {
         let json = serde_json::to_string(&user).unwrap();
         assert_eq!(serde_json::from_str::<Cart>(&json).unwrap(), user);
     });
+}
+
+#[test]
+fn order_and_shipping_coupons_apply_without_shipping() {
+    run(async {
+        let redemptions = MemoryRedemptions::new();
+        let mut digital = cart();
+        let both = Coupon::new(
+            "both",
+            Discount::fixed("both", egp("10")).scope(Scope::OrderAndShipping),
+        );
+        digital
+            .apply_coupon(both, &pricer(), &redemptions)
+            .await
+            .unwrap();
+        let shipping_only = Coupon::new("ship", Discount::free("ship").scope(Scope::Shipping));
+        let mut digital = cart();
+        let error = digital
+            .apply_coupon(shipping_only.clone(), &pricer(), &redemptions)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, MoneyError::Coupon { .. }), "{error:?}");
+        let mut shipped = cart();
+        shipped.shipping_rule(ShippingRule::flat("flat", "Courier", egp("30")));
+        shipped
+            .apply_coupon(shipping_only, &pricer(), &redemptions)
+            .await
+            .unwrap();
+        let breakdown = shipped.price(&pricer()).unwrap();
+        assert_eq!(breakdown.shipping_amount(), egp("30"));
+        assert_eq!(
+            breakdown.shipping.as_ref().unwrap().total,
+            egp("0"),
+            "free shipping"
+        );
+    });
+}
+
+#[test]
+fn lines_with_the_same_id_but_other_attributes_price_and_reconcile() {
+    let mut cart = Cart::new("c", Currency::EGP);
+    cart.add(LineItem::new("shirt", "Shirt", egp("100"), 1).attribute("size", "M"))
+        .unwrap();
+    cart.add(LineItem::new("shirt", "Shirt", egp("100"), 2).attribute("size", "L"))
+        .unwrap();
+    cart.discount(
+        Discount::percentage("shirts", "10".parse::<Percent>().unwrap()).scope(Scope::Items {
+            ids: vec!["shirt".into()],
+        }),
+    );
+    let breakdown = cart.price(&pricer()).unwrap();
+    assert_eq!(breakdown.lines.len(), 2);
+    assert_eq!(breakdown.discount_total, egp("30"));
+    let lines: i64 = breakdown.lines.iter().map(|line| line.total.minor()).sum();
+    assert_eq!(lines, breakdown.total.minor());
+    // `update` changes the first line with the id; `remove` removes all of them.
+    cart.update("shirt", 3).unwrap();
+    assert_eq!(cart.items[0].quantity, 3);
+    assert!(cart.remove("shirt"));
+    assert!(cart.is_empty());
 }

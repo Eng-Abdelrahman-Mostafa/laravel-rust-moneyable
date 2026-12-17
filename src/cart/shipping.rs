@@ -98,6 +98,19 @@ pub struct Parcel {
     pub region: Option<String>,
 }
 
+impl Parcel {
+    /// A parcel of `units` weighing `grams`, worth `subtotal`, going to `region`.
+    #[must_use]
+    pub fn new(units: u64, grams: u64, subtotal: Money, region: Option<String>) -> Parcel {
+        Parcel {
+            units,
+            grams,
+            subtotal,
+            region,
+        }
+    }
+}
+
 impl ShippingRule {
     fn new(id: impl Into<String>, label: impl Into<String>, kind: ShippingKind) -> ShippingRule {
         ShippingRule {

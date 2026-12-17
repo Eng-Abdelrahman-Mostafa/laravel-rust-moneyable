@@ -202,6 +202,29 @@ fn reversals_and_transfers() {
         ledger.verify(&school).await.unwrap();
         assert!(matches!(
             ledger
+                .transfer(&wallet, &wallet, Posting::new(egp("1")))
+                .await,
+            Err(MoneyError::Invalid(_))
+        ));
+        // A credit leg that is refused (its key was used for another posting) undoes the debit.
+        ledger
+            .credit(&school, Posting::new(egp("1")).idempotency_key("t-9"))
+            .await
+            .unwrap();
+        assert!(
+            ledger
+                .transfer(
+                    &wallet,
+                    &school,
+                    Posting::new(egp("5")).idempotency_key("t-9")
+                )
+                .await
+                .is_err()
+        );
+        assert_eq!(ledger.balance(&wallet).await.unwrap(), egp("140"));
+        ledger.verify(&wallet).await.unwrap();
+        assert!(matches!(
+            ledger
                 .transfer(
                     &wallet,
                     &AccountKey::new("x", "y", Currency::USD),

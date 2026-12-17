@@ -375,7 +375,8 @@ pub trait Ledger: Send + Sync {
         posting: Option<Posting>,
     ) -> Result<Entry>;
 
-    /// Move money between two accounts of the same currency, atomically.
+    /// Move money between two different accounts of the same currency, atomically: a refusal
+    /// of either leg posts nothing.
     ///
     /// # Errors
     ///

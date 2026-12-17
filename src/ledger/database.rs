@@ -361,6 +361,11 @@ impl Ledger for DatabaseLedger {
         if from.currency != to.currency {
             return Err(MoneyError::mismatch(from.currency, to.currency));
         }
+        if from == to {
+            return Err(MoneyError::invalid(
+                "a transfer needs two different accounts",
+            ));
+        }
         posting.check(from.currency)?;
         let source = self.ensure(from, Overdraft::None).await?;
         let target = self.ensure(to, Overdraft::None).await?;

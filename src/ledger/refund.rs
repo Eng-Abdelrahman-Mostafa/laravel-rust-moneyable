@@ -263,7 +263,8 @@ impl Refundable {
         })
     }
 
-    /// Refund units of lines (`[("sku-1", 2)]`), optionally with the shipping. Each unit refunds
+    /// Refund units of lines (`[("sku-1", 2)]`, the first line with that id), optionally with the
+    /// shipping. Each unit refunds
     /// its share of the line total, so refunding every unit returns the line total exactly.
     ///
     /// # Errors

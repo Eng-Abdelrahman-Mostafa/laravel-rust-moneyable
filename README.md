@@ -146,7 +146,7 @@ let typed = format::parse("١٬٢٣٤٫٥٠ ج.م", None)?;         // 1234.50 E
 ## Database columns
 
 ```rust
-use laravel::db::model;
+use laravel::model::model;
 use money::Money;
 
 #[model]
@@ -301,6 +301,7 @@ let mut cart = store.load("user:42").await?.unwrap_or_else(|| Cart::new("user:42
 cart.add(LineItem::new("book", "Physics", Money::of("150", "EGP")?, 2))?;
 cart.shipping_rule(ShippingRule::per_item("courier", "Courier", Money::of("30", "EGP")?, Money::of("5", "EGP")?));
 cart.shipping_rule(ShippingRule::free_over("free", "Free shipping", Money::of("500", "EGP")?));
+let coupon = money::Coupon::new("welcome", money::Discount::fixed("welcome", Money::of("50", "EGP")?));
 cart.apply_coupon(coupon, &pricer, &DatabaseRedemptions::new()).await?;
 store.save(&cart).await?;
 
