@@ -236,7 +236,7 @@ verify }`; `MemoryLedger`, `DatabaseLedger` (`database`). `Entry { id, account_i
 amount (positive), balance_after, reversed, reverses, reference, description, idempotency_key,
 metadata, created_at }`. The same idempotency key with the same posting returns the first entry;
 otherwise `IdempotencyConflict`. `Refundable::new(paid)` / `Refundable::from_breakdown(&b)` with
-`refund_amount`, `refund_lines(&[(id, units)], with_shipping, reason)`, `refund_all`,
+`refund_amount`, `refund_spread` (over the lines by what is left), `refund_lines(&[(id, units)], with_shipping, reason)`, `refund_all`,
 `remaining`; refunds never exceed what was paid.
 
 ## Carts — `money::cart` (feature `cart`)

@@ -249,6 +249,21 @@ fn refunds_never_exceed_the_payment() {
     assert!(order.refund_all(None).is_err());
     assert!(order.refund_amount(egp("0.01"), None).is_err());
 
+    // A partial refund spread over the lines adds up exactly.
+    let mut spread = Refundable::from_breakdown(&breakdown).unwrap();
+    let refund = spread.refund_spread(egp("10"), Some("delay")).unwrap();
+    assert_eq!(refund.lines.len(), 2);
+    assert_eq!(
+        refund
+            .lines
+            .iter()
+            .map(|line| line.amount.minor())
+            .sum::<i64>(),
+        1000
+    );
+    assert!(spread.refund_spread(spread.paid, None).is_err());
+    assert!(spread.refund_spread(egp("0"), None).is_err());
+
     // Amount refunds first, then everything: the itemized parts shrink to what is left.
     let mut order = Refundable::from_breakdown(&breakdown).unwrap();
     order

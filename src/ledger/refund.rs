@@ -210,6 +210,59 @@ impl Refundable {
         })
     }
 
+    /// Refund an amount spread over the lines by what is left of each (a partial refund of the
+    /// whole order). The line parts add up to the amount exactly; units stay unrefunded.
+    ///
+    /// # Errors
+    ///
+    /// [`MoneyError::Invalid`] when no line is left to spread over or beyond what is left of the
+    /// payment, [`MoneyError::CurrencyMismatch`].
+    pub fn refund_spread(&mut self, amount: Money, reason: Option<&str>) -> Result<Refund> {
+        let currency = self.paid.currency();
+        if amount.currency() != currency {
+            return Err(MoneyError::mismatch(currency, amount.currency()));
+        }
+        let open: Vec<(&RefundLineState, Money)> = self
+            .lines
+            .iter()
+            .map(|line| {
+                let left = sum(
+                    line.units[as_index(line.refunded_quantity)..].iter(),
+                    currency,
+                );
+                (line, left)
+            })
+            .filter(|(_, left)| left.is_positive())
+            .collect();
+        if open.is_empty() {
+            return Err(MoneyError::invalid(
+                "no line is left to spread the refund over",
+            ));
+        }
+        let weights: Vec<Money> = open.iter().map(|(_, left)| *left).collect();
+        let parts = if amount.is_positive() {
+            amount.allocate_by(&weights)?
+        } else {
+            vec![Money::zero(currency); weights.len()]
+        };
+        let lines = open
+            .iter()
+            .zip(parts)
+            .map(|((line, _), part)| RefundLine {
+                id: line.id.clone(),
+                quantity: 0,
+                amount: part,
+            })
+            .collect();
+        self.record(Refund {
+            amount,
+            lines,
+            shipping: Money::zero(currency),
+            other: Money::zero(currency),
+            reason: reason.map(str::to_owned),
+        })
+    }
+
     /// Refund units of lines (`[("sku-1", 2)]`), optionally with the shipping. Each unit refunds
     /// its share of the line total, so refunding every unit returns the line total exactly.
     ///
