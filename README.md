@@ -52,13 +52,13 @@ Features:
 |---|---|
 | `cart` | the `cart` module |
 | `postgres`, `mysql`, `sqlite` | the database backend (and the `database` parts: rate, redemption, cart and ledger stores, migrations) |
-| `tenancy` | per-tenant money settings through `laravel-rust-tenants` 0.4 |
+| `tenancy` | per-tenant money settings through `laravel-rust-tenants` 0.5 |
 
 ## Install
 
 ```toml
 [dependencies]
-money = { package = "laravel-rust-moneyable", version = "0.1", features = ["postgres", "cart"] }
+money = { package = "laravel-rust-moneyable", version = "0.2", features = ["postgres", "cart"] }
 ```
 
 The crate is published as `laravel-rust-moneyable`; its library name is `money`, so the
