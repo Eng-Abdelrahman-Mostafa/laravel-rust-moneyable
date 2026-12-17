@@ -372,11 +372,105 @@ currency while it still charges in its own. Checkout re-validates every coupon, 
 the reference (and releases them if a later step fails), and refuses an empty cart or a total
 below the minimum charge.
 
-## Tenancy (feature `tenancy`)
+## Tenancy and scopes
 
-`MoneySettings::current()` reads the current tenant's `data.money` object over the configured
-defaults: `{"currency": "SAR", "locale": "ar", "tax_preset": "sa_vat", "tax_region": "SA",
-"prices_include_tax": true, "tax_registered": true}`. An invalid override is logged and ignored.
+Every table has a `tenant_id` column (`''` for central records), and every database store works
+for one owner, chosen with a `Scope`:
+
+- `Scope::Current` (the default): the current tenant inside a tenant scope, central otherwise;
+- `Scope::Central`: the central records, even from inside a tenant's request;
+- `Scope::Tenant(id)` (`Scope::tenant(id)`): that tenant's records, from anywhere.
+
+```rust,no_run
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+use money::fx::{DatabaseRates, ExchangeRate, RateProvider};
+use money::ledger::{AccountKey, DatabaseLedger, Ledger, Posting};
+use money::{Currency, Money, Scope};
+
+// The platform's own wallet and a tenant's, side by side.
+let wallet = AccountKey::new("user:7", "wallet", Currency::EGP);
+let topup = Posting::new(Money::of("100", "EGP")?);
+DatabaseLedger::new().scope(Scope::Central).credit(&wallet, topup.clone()).await?;
+DatabaseLedger::new().scope(Scope::tenant("acme")).credit(&wallet, topup).await?;
+
+// Central rates for everyone; a tenant's own rate wins, and its lookups fall back to central.
+DatabaseRates::new()
+    .scope(Scope::Central)
+    .put(&ExchangeRate::new(Currency::USD, Currency::EGP, "48.5")?)
+    .await?;
+let rate = DatabaseRates::new().scope(Scope::tenant("acme")).rate(Currency::USD, Currency::EGP, None).await?;
+# let _ = rate;
+# Ok(()) }
+```
+
+`DatabaseRedemptions` (coupon limits are per owner) and `DatabaseCartStore` take `.scope(..)` the
+same way; `DatabaseRates::without_central_fallback()` keeps a tenant to its own rates, and
+`money:rates --store --scope central|tenant:<id>|current` stores fetched rates for an owner.
+
+It works with every layout of [laravel-rust-tenants](https://crates.io/crates/laravel-rust-tenants)
+(feature `tenancy`): without tenancy everything is central; with one shared database the stores
+filter by `tenant_id`; with a database (or schema) per tenant they run on the tenant's connection,
+and `Scope::Central` reaches the central one. Register the migrations on both sides
+(`money::migrations::central()` and, for a database per tenant,
+`builder.tenant_migrations(money::migrations::tenant())`).
+
+Upgrading from 0.1.2 adds `tenant_id` to the existing tables (`2026_12_17_000005`): in a shared
+database, existing rows become central; run inside a tenant's own database or schema
+(`tenants:migrate`), the migration marks that tenant's existing rows as its own.
+
+## Per-tenant settings
+
+`MoneySettings` (`currency`, `locale`, `rounding`, `prices_include_tax`, `tax_preset`,
+`tax_region`, `tax_registered`, and `tax_rules`, a tenant's own list of `TaxRule`s replacing the
+preset) are layered: the `MONEY_*` configuration, then the central values of the settings
+providers (group `money`), then the tenant's values, except keys locked centrally.
+
+```rust,no_run
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+use laravel::Application;
+use money::overrides::DatabaseSettings;
+use money::{MoneyServiceProvider, MoneySettings, Owner, Scope};
+use serde_json::json;
+
+Application::configure().with_providers(|providers| {
+    providers.add(
+        MoneyServiceProvider::new().settings(DatabaseSettings::new()), // the `settings` table
+    );
+});
+
+// An admin screen: the platform charges VAT everywhere; one tenant sells in SAR.
+let settings = DatabaseSettings::new();
+settings.put(&Owner::Central, "money", "tax_preset", &json!("eg_vat"), true).await?; // locked
+settings.put(&Owner::Tenant("acme".into()), "money", "currency", &json!("SAR"), false).await?;
+
+let acme = MoneySettings::resolve(&Scope::tenant("acme")).await?;
+# let _ = acme;
+# Ok(()) }
+```
+
+Providers added later win; add `TenantDataSettings::new()` first (feature `tenancy`) to keep the
+tenant's `data.money` underneath the table. `DatabaseSettings` reads and writes a spatie/laravel-settings compatible `settings` table
+(`money::migrations::settings_table()`): in the central database with a `tenant:<id>:` group
+prefix, or in each tenant's own database with a database per tenant. `StaticSettings`,
+`EnvSettings` (`MONEY__CURRENCY`, `MONEY__TENANT_<ID>__CURRENCY`, `MONEY__LOCKED__TAX_PRESET`)
+and `CachedSettings` are the other providers; implement `SettingsProvider` for your own source.
+Without any, the default is the tenant's `data.money` object (feature `tenancy`), as before:
+`{"currency": "SAR", "locale": "ar", "tax_preset": "sa_vat", "tax_region": "SA"}`.
+
+`MoneySettings::current()` is synchronous. To make it see database values inside a tenant scope,
+add the bootstrapper after tenancy's own, so each tenant's settings are resolved once when its
+scope starts:
+
+```rust,ignore
+TenancyServiceProvider::new().bootstrappers(|builder| {
+    builder
+        .default_bootstrappers()
+        .bootstrapper(money::settings::SettingsBootstrapper::new())
+})
+```
+
+Without it, `current()` reads the configuration and the tenant's `data.money`; an invalid value is
+logged and ignored there, while `resolve` returns an error naming the key.
 
 ## Commands
 

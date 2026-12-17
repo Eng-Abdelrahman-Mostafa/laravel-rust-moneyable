@@ -2080,11 +2080,12 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-moneyable"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "async-trait",
  "bigdecimal",
  "laravel-rust",
+ "laravel-rust-database",
  "laravel-rust-tenants",
  "num-bigint 0.4.8",
  "num-integer",

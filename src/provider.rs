@@ -8,6 +8,7 @@ use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 
 use crate::fx::{CachedRates, ChainRates, Converter, HttpRates, RateProvider, StaticRates};
+use crate::overrides::{SettingsProvider, SettingsProviders};
 use crate::settings::{FxDriver, MoneyConfig};
 use crate::{Currency, MoneyError};
 
@@ -25,6 +26,7 @@ struct InvalidConfig(String);
 #[derive(Debug, Clone)]
 pub struct MoneyServiceProvider {
     migrations: bool,
+    settings: Option<SettingsProviders>,
 }
 
 impl Default for MoneyServiceProvider {
@@ -37,7 +39,21 @@ impl MoneyServiceProvider {
     /// The provider, with the migrations.
     #[must_use]
     pub fn new() -> MoneyServiceProvider {
-        MoneyServiceProvider { migrations: true }
+        MoneyServiceProvider {
+            migrations: true,
+            settings: None,
+        }
+    }
+
+    /// Add a [settings provider](crate::overrides) for [`MoneySettings`](crate::MoneySettings)
+    /// (group `money`); later ones win. Without any, the defaults are used
+    /// ([`SettingsProviders::defaults`]: the tenant's `data.money` with the `tenancy` feature).
+    /// Add [`TenantDataSettings`](crate::overrides::TenantDataSettings) yourself to keep it next
+    /// to your own.
+    #[must_use]
+    pub fn settings(mut self, provider: impl SettingsProvider) -> Self {
+        self.settings = Some(self.settings.take().unwrap_or_default().with(provider));
+        self
     }
 
     /// Don't register the migrations (when you copy them into your own).
@@ -90,6 +106,14 @@ impl ServiceProvider for MoneyServiceProvider {
         app.singleton(|container: Container| async move {
             let config = container.config().section::<MoneyConfig>().clone();
             Ok(Converter::shared(rate_provider(&config)).rounding(config.rounding))
+        });
+        let settings = self
+            .settings
+            .clone()
+            .unwrap_or_else(SettingsProviders::defaults);
+        app.singleton(move |_container: Container| {
+            let settings = settings.clone();
+            async move { Ok(settings) }
         });
         #[cfg(feature = "database")]
         if self.migrations {
@@ -179,6 +203,9 @@ pub struct FetchRates {
     /// Save the rates in `money_exchange_rates`.
     #[arg(long)]
     store: bool,
+    /// Whose rates `--store` writes: `current` (default), `central` or `tenant:<id>`.
+    #[arg(long, default_value = "current")]
+    scope: String,
 }
 
 #[laravel::console::command]
@@ -221,8 +248,16 @@ impl FetchRates {
         if self.store {
             #[cfg(feature = "database")]
             {
-                crate::fx::DatabaseRates::store_all(&rates).await?;
-                console.info(format!("{} rates stored", rates.len()));
+                let scope = crate::Scope::parse(&self.scope)?;
+                crate::fx::DatabaseRates::new()
+                    .scope(scope.clone())
+                    .put_all(&rates)
+                    .await?;
+                console.info(format!(
+                    "{} rates stored for {}",
+                    rates.len(),
+                    scope.owner()
+                ));
             }
             #[cfg(not(feature = "database"))]
             return Err(MoneyError::invalid("--store needs a database backend feature").into());
