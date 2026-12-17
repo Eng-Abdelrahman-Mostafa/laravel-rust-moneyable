@@ -1,9 +1,27 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Eng-Abdelrahman-Mostafa/laravel-rust-moneyable/main/assets/cover.png" alt="laravel-rust-moneyable cover" width="640">
+</p>
+
 # laravel-rust-moneyable
 
 [![crates.io](https://img.shields.io/crates/v/laravel-rust-moneyable.svg)](https://crates.io/crates/laravel-rust-moneyable)
 [![docs.rs](https://img.shields.io/docsrs/laravel-rust-moneyable)](https://docs.rs/laravel-rust-moneyable)
 [![CI](https://github.com/Eng-Abdelrahman-Mostafa/laravel-rust-moneyable/actions/workflows/ci.yml/badge.svg)](https://github.com/Eng-Abdelrahman-Mostafa/laravel-rust-moneyable/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+## Support
+
+laravel-rust-moneyable is free and MIT-licensed. If it saves you time, you can support its development:
+
+<p>
+  <a href="https://mostafawave675.gumroad.com/l/ngxxjc"><img alt="One-time support on Gumroad" src="https://img.shields.io/badge/One--time_support-Pay_what_you_want-ff90e8?style=for-the-badge&logo=gumroad&logoColor=black"></a>
+  <a href="https://mostafawave675.gumroad.com/l/jlkazt"><img alt="Monthly sponsorship on Gumroad" src="https://img.shields.io/badge/Monthly_sponsor-From_%245%2Fmonth-ff90e8?style=for-the-badge&logo=gumroad&logoColor=black"></a>
+</p>
+
+- [One-time contribution](https://mostafawave675.gumroad.com/l/ngxxjc): pay what you want.
+- [Monthly sponsorship](https://mostafawave675.gumroad.com/l/jlkazt): Supporter $5, Backer $15 or Sponsor $50 a month.
+
+## Overview
 
 Exact money for [Laravel Rust](https://github.com/laravel/rust-framework) applications: amounts in
 integer minor units, an ISO 4217 currency registry with custom currencies, Arabic and English
@@ -13,8 +31,6 @@ every step, ledgers and refunds, and an optional cart.
 
 Nothing in this crate touches `f64`. Every operation that could lose a fraction of a piaster
 either takes a `Rounding` or returns an error.
-
-## Overview
 
 | Module | What it gives |
 |---|---|
