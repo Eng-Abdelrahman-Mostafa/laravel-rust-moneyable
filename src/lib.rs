@@ -20,10 +20,12 @@ pub mod ledger;
 #[cfg(feature = "database")]
 pub mod migrations;
 mod money;
+pub mod overrides;
 mod precise;
 pub mod pricing;
 pub mod provider;
 pub mod rounding;
+pub mod scope;
 pub mod settings;
 pub mod tax;
 
@@ -38,6 +40,7 @@ pub use precise::PreciseMoney;
 pub use pricing::{LineItem, PriceBreakdown, Priceable, Pricer};
 pub use provider::MoneyServiceProvider;
 pub use rounding::Rounding;
+pub use scope::{Owner, Scope};
 pub use settings::{MoneyConfig, MoneySettings};
 pub use tax::{Tax, TaxPolicy, TaxRule, TaxRules};
 
