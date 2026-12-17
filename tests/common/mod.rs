@@ -50,18 +50,18 @@ impl Backend {
     pub fn url(self) -> String {
         match self {
             Backend::Sqlite => {
-                let dir = std::env::temp_dir().join("laravel_rust_money_tests");
+                let dir = std::env::temp_dir().join("laravel_rust_moneyable_tests");
                 std::fs::create_dir_all(&dir).expect("a temporary directory");
                 format!("sqlite://{}/money.sqlite?mode=rwc", dir.display())
             }
             Backend::Postgres => format!(
-                "{}/laravel_rust_money_test",
+                "{}/laravel_rust_moneyable_test",
                 env("MONEY_TEST_POSTGRES_URL")
                     .unwrap()
                     .trim_end_matches('/')
             ),
             Backend::Mysql => format!(
-                "{}/laravel_rust_money_test",
+                "{}/laravel_rust_moneyable_test",
                 env("MONEY_TEST_MYSQL_URL").unwrap().trim_end_matches('/')
             ),
         }

@@ -33,3 +33,5 @@ All notable changes to this crate are listed here. The format follows
   cache and database stores, and checkout snapshots.
 - `MoneyServiceProvider`, `MoneyConfig` from `MONEY_*`, `MoneySettings` with per-tenant overrides
   (feature `tenancy`), migrations, and the `money:currencies` and `money:rates` commands.
+
+[0.1.0]: https://github.com/Eng-Abdelrahman-Mostafa/laravel-rust-moneyable/releases/tag/v0.1.0

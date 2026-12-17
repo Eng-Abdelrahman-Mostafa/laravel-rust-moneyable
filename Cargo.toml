@@ -1,5 +1,5 @@
 [package]
-name = "laravel-rust-money"
+name = "laravel-rust-moneyable"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
@@ -7,7 +7,8 @@ description = "Exact money for Laravel Rust: currencies, locale-aware formatting
 license = "MIT"
 authors = ["Eng-Abdelrahman-Mostafa"]
 readme = "README.md"
-repository = "https://github.com/Eng-Abdelrahman-Mostafa/laravel-rust-money"
+repository = "https://github.com/Eng-Abdelrahman-Mostafa/laravel-rust-moneyable"
+documentation = "https://docs.rs/laravel-rust-moneyable"
 keywords = ["laravel", "money", "currency", "tax", "cart"]
 categories = ["web-programming", "finance", "database"]
 include = ["src/**", "database/**", "build.rs", "Cargo.toml", "README.md", "LICENSE", "CHANGELOG.md"]

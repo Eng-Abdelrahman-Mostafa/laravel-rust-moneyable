@@ -1,4 +1,9 @@
-# laravel-rust-money
+# laravel-rust-moneyable
+
+[![crates.io](https://img.shields.io/crates/v/laravel-rust-moneyable.svg)](https://crates.io/crates/laravel-rust-moneyable)
+[![docs.rs](https://img.shields.io/docsrs/laravel-rust-moneyable)](https://docs.rs/laravel-rust-moneyable)
+[![CI](https://github.com/Eng-Abdelrahman-Mostafa/laravel-rust-moneyable/actions/workflows/ci.yml/badge.svg)](https://github.com/Eng-Abdelrahman-Mostafa/laravel-rust-moneyable/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Exact money for [Laravel Rust](https://github.com/laravel/rust-framework) applications: amounts in
 integer minor units, an ISO 4217 currency registry with custom currencies, Arabic and English
@@ -37,8 +42,11 @@ Features:
 
 ```toml
 [dependencies]
-money = { package = "laravel-rust-money", version = "0.1", features = ["postgres", "cart"] }
+money = { package = "laravel-rust-moneyable", version = "0.1", features = ["postgres", "cart"] }
 ```
+
+The crate is published as `laravel-rust-moneyable`; its library name is `money`, so the
+`package = "..."` rename above lets you write `use money::Money;`.
 
 Register the provider; it reads the `MONEY_*` variables, registers custom currencies, binds a
 `Converter`, adds the migrations and the commands:

@@ -9,7 +9,7 @@ Depend on the crate as `money`:
 
 ```toml
 [dependencies]
-money = { package = "laravel-rust-money", version = "0.1", features = ["postgres"] }
+money = { package = "laravel-rust-moneyable", version = "0.1", features = ["postgres"] }
 ```
 
 ## Money
