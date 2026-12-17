@@ -5,6 +5,7 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
+#[cfg(feature = "database")]
 laravel::db::migrations!(pub fn fixture_migrations = "tests/fixtures/migrations");
 
 /// An environment variable, `None` when unset or empty.
@@ -27,7 +28,7 @@ pub enum Backend {
 
 impl Backend {
     /// Every backend compiled in and configured; skipped ones are reported (or fail in strict mode).
-    #[allow(clippy::vec_init_then_push)]
+    #[allow(unused_mut, clippy::vec_init_then_push)]
     pub fn available() -> Vec<Backend> {
         let mut backends = Vec::new();
         #[cfg(feature = "sqlite")]
@@ -81,6 +82,7 @@ fn skip(reason: &str) {
     eprintln!("{reason}; skipping that backend");
 }
 
+#[cfg(feature = "database")]
 /// An application on `backend` with the package's and the fixtures' migrations, each test in its
 /// own rolled-back database copy.
 pub fn configure(backend: Backend) -> ApplicationBuilder {
@@ -106,6 +108,7 @@ pub fn plain(env: &[(&str, &str)]) -> ApplicationBuilder {
     })
 }
 
+#[cfg(feature = "database")]
 /// Run `test` once per available backend, each in a freshly booted application.
 pub async fn each_backend<F, Fut>(test: F)
 where
