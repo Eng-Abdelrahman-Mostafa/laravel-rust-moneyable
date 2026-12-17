@@ -229,7 +229,8 @@ tax_registered, tax_rules }` (`tax_rules: Option<TaxRules>` replaces the preset 
   tenant's rates first); `without_central_fallback()` turns it off.
 - Upgrade migration `2026_12_17_000005_add_tenant_id_to_money_tables`: adds the column with
   default `''` (existing rows central); with the `tenancy` feature, when it runs inside a tenant
-  (`tenants:migrate`) it sets `tenant_id` to that tenant on the rows still `''`.
+  on a connection other than the central one (its own database or schema, `tenants:migrate`) it
+  sets `tenant_id` to that tenant on the rows still `''`.
 
 ## Database (R-P2, R-I3)
 

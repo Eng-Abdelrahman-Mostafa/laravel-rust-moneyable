@@ -35,8 +35,9 @@ All notable changes to this crate are listed here. The format follows
 
 - Run the new migration `2026_12_17_000005_add_tenant_id_to_money_tables` (`cargo run --
   migrate`, and `tenants:migrate` for tenant databases). In a single database, every existing row
-  becomes central-owned (`tenant_id = ''`), which is what 0.1.2 code saw. Inside a tenant database
-  the migration marks the existing rows as that tenant's.
+  becomes central-owned (`tenant_id = ''`), which is what 0.1.2 code saw, even when the migration
+  runs inside a tenant scope on the shared connection. Inside a tenant's own database or schema the
+  migration marks the existing rows as that tenant's.
 - Applications that kept tenants' money records in one shared database without telling them apart
   should move each tenant's rows to its id (`UPDATE ... SET tenant_id = '<id>' WHERE ...`) before
   using tenant scopes; otherwise they stay central.

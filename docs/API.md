@@ -226,6 +226,42 @@ line is negative.
 section, custom currencies, a `Converter` service (`laravel::container::resolve::<Converter>()`),
 the migrations and the `money:currencies` / `money:rates` commands.
 
+```rust
+pub const GROUP: &str = "money";
+impl MoneySettings {                       // + field `tax_rules: Option<TaxRules>`
+    pub async fn resolve(scope: &Scope) -> Result<MoneySettings>;
+    pub async fn resolve_with(config: &MoneyConfig, providers: &SettingsProviders, owner: &Owner)
+        -> Result<MoneySettings>;
+    pub fn current() -> MoneySettings;     // the bootstrapped value inside a tenant scope
+}
+impl MoneyServiceProvider { pub fn settings(self, provider: impl SettingsProvider) -> Self; }
+#[cfg(feature = "tenancy")] pub struct SettingsBootstrapper;   // tenancy::Bootstrapper
+```
+
+## Scopes — `money::scope` (re-exported at the root)
+
+```rust
+pub enum Scope { Current, Central, Tenant(String) }   // Default: Current
+impl Scope {
+    pub fn tenant(id: impl Display) -> Scope;
+    pub fn parse(text: &str) -> Result<Scope>;          // current | central | tenant:<id>
+    pub fn owner(&self) -> Owner;
+    pub async fn run<F: Future>(&self, future: F) -> Result<F::Output>;
+}
+pub enum Owner { Central, Tenant(String) }            // key(): "" or the id (`tenant_id`)
+```
+
+`DatabaseRates`, `DatabaseRedemptions`, `DatabaseCartStore` and `DatabaseLedger` take
+`.scope(Scope)`; `DatabaseRates` also `put`, `put_all`, `without_central_fallback()`.
+
+## Settings providers — `money::overrides`
+
+`#[async_trait] trait SettingsProvider { async fn load(&self, owner: &Owner, group: &str) ->
+Result<SettingsMap>; fn name(&self) -> &'static str; }`; `SettingsProviders::{new, defaults,
+with, with_arc, resolve(owner, group)}`; providers `StaticSettings`, `EnvSettings`,
+`TenantDataSettings` (`tenancy`), `CachedSettings<P>`, `DatabaseSettings` (`database`;
+`put`/`forget`, `TenantRows::{Auto, TenantDatabase, CentralTable}`).
+
 ## Ledgers — `money::ledger`
 
 `AccountKey { owner, purse, currency }`, `Overdraft::{None, Limit { limit }, Unlimited}`,

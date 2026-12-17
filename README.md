@@ -415,8 +415,8 @@ and `Scope::Central` reaches the central one. Register the migrations on both si
 `builder.tenant_migrations(money::migrations::tenant())`).
 
 Upgrading from 0.1.2 adds `tenant_id` to the existing tables (`2026_12_17_000005`): in a shared
-database, existing rows become central; run inside a tenant database (`tenants:migrate`), the
-migration marks that tenant's existing rows as its own.
+database, existing rows become central; run inside a tenant's own database or schema
+(`tenants:migrate`), the migration marks that tenant's existing rows as its own.
 
 ## Per-tenant settings
 
@@ -428,15 +428,13 @@ providers (group `money`), then the tenant's values, except keys locked centrall
 ```rust,no_run
 # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 use laravel::Application;
-use money::overrides::{DatabaseSettings, TenantDataSettings};
+use money::overrides::DatabaseSettings;
 use money::{MoneyServiceProvider, MoneySettings, Owner, Scope};
 use serde_json::json;
 
 Application::configure().with_providers(|providers| {
     providers.add(
-        MoneyServiceProvider::new()
-            .settings(TenantDataSettings::new()) // the tenant's `data.money`
-            .settings(DatabaseSettings::new()),  // the `settings` table, later wins
+        MoneyServiceProvider::new().settings(DatabaseSettings::new()), // the `settings` table
     );
 });
 
@@ -450,7 +448,8 @@ let acme = MoneySettings::resolve(&Scope::tenant("acme")).await?;
 # Ok(()) }
 ```
 
-`DatabaseSettings` reads and writes a spatie/laravel-settings compatible `settings` table
+Providers added later win; add `TenantDataSettings::new()` first (feature `tenancy`) to keep the
+tenant's `data.money` underneath the table. `DatabaseSettings` reads and writes a spatie/laravel-settings compatible `settings` table
 (`money::migrations::settings_table()`): in the central database with a `tenant:<id>:` group
 prefix, or in each tenant's own database with a database per tenant. `StaticSettings`,
 `EnvSettings` (`MONEY__CURRENCY`, `MONEY__TENANT_<ID>__CURRENCY`, `MONEY__LOCKED__TAX_PRESET`)
