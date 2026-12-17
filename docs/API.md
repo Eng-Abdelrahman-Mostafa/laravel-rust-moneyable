@@ -30,7 +30,10 @@ Arithmetic returns `Result` and refuses mixed currencies (`MoneyError::CurrencyM
 overflow (`MoneyError::Overflow`): `add`, `sub`, `negate`, `abs`, `times(i64)`,
 `multiply(&Decimal, mode)`, `divide(&Decimal, mode)`, `percentage(&Percent, mode)`,
 `allocate(&[u64])`, `allocate_by(&[Money])`, `split(n)`, `min`, `max`, `clamp_to`,
-`saturating_sub_to_zero`, `cash_rounded(mode)`, `Money::sum(iter, currency)`.
+`saturating_sub_to_zero`, `cash_rounded(mode)`, `Money::sum(iter, currency)`,
+`installments(count, Remainder::First | Remainder::Last)` (parts that add up exactly; the
+remainder goes to the first or the last part), `covers(&due)` (whether a payment settles an amount;
+a currency mismatch is an error).
 Accessors: `minor()`, `currency()`, `major()` (`"150.25"`), `to_decimal()`, `is_zero`,
 `is_positive`, `is_negative`. `Display` is `150.25 EGP`; locale text is `money.format(Locale::Ar)`.
 
@@ -211,6 +214,45 @@ pub struct Pricer;   // Pricer::new(currency).taxes(rules).region("EG").policy(p
 Invariants: `total = subtotal + shipping.amount − discount_total + tax_total (exclusive prices
 only) + fee_total + rounding`; `Σ line.total + shipping.total + fee_total + rounding = total`; no
 line is negative.
+
+## Settings — `money::settings`
+
+`MoneyConfig` is the config section (`MONEY_CURRENCY`, `MONEY_LOCALE`, `MONEY_ROUNDING`,
+`MONEY_PRICES_INCLUDE_TAX`, `MONEY_TAX_PRESET`, `MONEY_TAX_REGION`, `MONEY_TAX_REGISTERED`,
+`MONEY_CURRENCIES="PTS:0:Points,..."`, `MONEY_FX_DRIVER=none|database|http`, `MONEY_FX_URL`,
+`MONEY_FX_CACHE_SECONDS`). `MoneySettings::current()` gives the effective settings (with
+`tenancy`, the current tenant's `data.money` object overrides them); `.pricer()`,
+`.tax_rules()`, `.tax_policy()` build pricing from them. `MoneyServiceProvider` registers the
+section, custom currencies, a `Converter` service (`laravel::container::resolve::<Converter>()`),
+the migrations and the `money:currencies` / `money:rates` commands.
+
+## Ledgers — `money::ledger`
+
+`AccountKey { owner, purse, currency }`, `Overdraft::{None, Limit { limit }, Unlimited}`,
+`Posting::new(amount).reference(..).description(..).idempotency_key(..).metadata(json)`.
+`#[async_trait] trait Ledger { open, account, set_overdraft, credit, debit, reverse(entry_id,
+Option<Money>, Option<Posting>), transfer(from, to, posting) -> (Entry, Entry), balance, entries,
+verify }`; `MemoryLedger`, `DatabaseLedger` (`database`). `Entry { id, account_id, direction,
+amount (positive), balance_after, reversed, reverses, reference, description, idempotency_key,
+metadata, created_at }`. The same idempotency key with the same posting returns the first entry;
+otherwise `IdempotencyConflict`. `Refundable::new(paid)` / `Refundable::from_breakdown(&b)` with
+`refund_amount`, `refund_lines(&[(id, units)], with_shipping, reason)`, `refund_all`,
+`remaining`; refunds never exceed what was paid.
+
+## Carts — `money::cart` (feature `cart`)
+
+`Cart::new(id, currency)` with `add(LineItem)`, `update(id, qty)`, `remove`, `clear`, `merge`,
+`customer`, `region`, `discount`, `shipping_rule(ShippingRule)`, `choose_shipping`, `fee`,
+`stacking`, `meta`; `apply_coupon(coupon, &pricer, &dyn CouponRedemptions).await`,
+`remove_coupon`; `price(&pricer) -> PriceBreakdown`; `shipping(&pricer) -> Option<ShippingQuote>`;
+`display_in(&pricer, &converter, currency, mode).await -> (PriceBreakdown, ExchangeRate)`;
+`checkout(&pricer, &redemptions, &MinimumCharge, reference).await -> Checkout`.
+`ShippingRule::{flat, per_item, weight_tiers, free_over}` (+ `regions`, `taxable`).
+`Checkout { cart_id, reference, currency, customer, region, lines, breakdown, coupons, shipping,
+rates, metadata, created_at }` serializes to JSON for the order record; `checkout.total()` is the
+amount to charge; `checkout.release(&redemptions)` gives the coupons back when payment fails.
+`CartStore` (async): `MemoryCartStore`, `SessionCartStore::new(session)`, `CacheCartStore`,
+`DatabaseCartStore` (`money_carts`).
 
 ## Errors
 
