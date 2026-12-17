@@ -4,6 +4,24 @@ All notable changes to this crate are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows semantic versioning
 (public types listed in `docs/API.md` change only with a minor version while in `0.x`).
 
+## [0.2.0] - 2026-12-17
+
+### Changed
+
+- **Requires `laravel-rust` 0.4** (was 0.3) and, with the `tenancy` feature,
+  `laravel-rust-tenants` 0.5 (was 0.4). Cargo can't build one application against two
+  `laravel-rust` versions, so this is a breaking release: applications that stay on
+  `laravel-rust` 0.3 keep `laravel-rust-moneyable` 0.1. The crate's own API is unchanged.
+
+### Upgrading from 0.1
+
+1. In `Cargo.toml`, set `laravel-rust = "=0.4.0"`,
+   `money = { package = "laravel-rust-moneyable", version = "0.2", ... }` and, if you use it,
+   `laravel-rust-tenants = "0.5"`.
+2. Work through the [Laravel Rust 0.4 upgrade guide](https://github.com/laravel/rust-framework/blob/v0.4.0/docs/upgrade.md#v0-4-0)
+   for your own code. Note that Laravel Rust's `Decimal::round` now rounds halfway values away
+   from zero; this crate rounds with its own `Rounding` modes and is not affected.
+
 ## [0.1.3] - 2026-12-17
 
 ### Added

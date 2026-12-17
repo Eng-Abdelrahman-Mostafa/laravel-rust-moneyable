@@ -246,7 +246,7 @@ Requirement ids (`R-…`) are referenced from `DESIGN.md` and from the tests.
   boot, the converter as a service, the migrations, and console commands
   (`money:currencies`, `money:rates`).
 - **R-I2** Feature `tenancy`: per-tenant default currency, locale and tax settings read from the
-  tenant's data through `laravel-rust-tenants` (0.4, from crates.io).
+  tenant's data through `laravel-rust-tenants` (0.5, from crates.io).
 - **R-I3** Features `postgres`, `mysql`, `sqlite`; every test that needs a database runs on all
   three in CI.
 
