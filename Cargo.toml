@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-moneyable"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.99"
 description = "Exact money for Laravel Rust: currencies, locale-aware formatting, rounding, allocation, taxes, discounts and coupons, currency conversion, price breakdowns, carts and ledgers."
