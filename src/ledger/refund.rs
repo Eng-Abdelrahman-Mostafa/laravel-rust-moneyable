@@ -1,9 +1,11 @@
 //! Refund tracking for a paid order: partial amounts, per-line quantities, shipping once, and the
 //! rest; never more than was paid.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::pricing::PriceBreakdown;
+use crate::pricing::{PriceBreakdown, find_line, line_key};
 use crate::{Currency, Money, MoneyError, Result};
 
 /// One line's refund state.
@@ -12,6 +14,9 @@ use crate::{Currency, Money, MoneyError, Result};
 pub struct RefundLineState {
     /// The line id.
     pub id: String,
+    /// The line's attributes (lines with the same id but other attributes are separate lines).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: BTreeMap<String, String>,
     /// Units bought.
     pub quantity: u64,
     /// What each unit cost, after discounts and taxes; the parts add up to the line total.
@@ -23,6 +28,12 @@ pub struct RefundLineState {
 }
 
 impl RefundLineState {
+    /// The line key ([`crate::pricing::line_key`]).
+    #[must_use]
+    pub fn key(&self) -> String {
+        line_key(&self.id, &self.attributes)
+    }
+
     /// What the line cost.
     #[must_use]
     pub fn total(&self) -> Money {
@@ -45,6 +56,9 @@ impl RefundLineState {
 pub struct RefundLine {
     /// The line id.
     pub id: String,
+    /// The line's attributes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: BTreeMap<String, String>,
     /// Units refunded.
     pub quantity: u64,
     /// The amount.
@@ -131,6 +145,7 @@ impl Refundable {
             };
             lines.push(RefundLineState {
                 id: line.id.clone(),
+                attributes: line.attributes.clone(),
                 quantity: line.quantity,
                 units,
                 refunded_quantity: 0,
@@ -250,6 +265,7 @@ impl Refundable {
             .zip(parts)
             .map(|((line, _), part)| RefundLine {
                 id: line.id.clone(),
+                attributes: line.attributes.clone(),
                 quantity: 0,
                 amount: part,
             })
@@ -263,14 +279,16 @@ impl Refundable {
         })
     }
 
-    /// Refund units of lines (`[("sku-1", 2)]`, the first line with that id), optionally with the
-    /// shipping. Each unit refunds
-    /// its share of the line total, so refunding every unit returns the line total exactly.
+    /// Refund units of lines (`[("sku-1", 2)]`), optionally with the shipping. A line is named
+    /// by its key ([`crate::pricing::line_key`], `shirt?size=L`) or, when only one line has it,
+    /// by its id. Each unit refunds its share of the line total, so refunding every unit returns
+    /// the line total exactly.
     ///
     /// # Errors
     ///
-    /// [`MoneyError::NotFound`] for an unknown line, [`MoneyError::Invalid`] for more units
-    /// than are left, shipping refunded twice, or more than is left of the payment.
+    /// [`MoneyError::NotFound`] for an unknown line, [`MoneyError::Invalid`] for an id several
+    /// lines share (name one by its key), more units than are left, shipping refunded twice, or
+    /// more than is left of the payment.
     pub fn refund_lines(
         &mut self,
         lines: &[(&str, u64)],
@@ -281,10 +299,10 @@ impl Refundable {
         let mut refunded = Vec::with_capacity(lines.len());
         let mut updated = self.lines.clone();
         for &(id, quantity) in lines {
-            let line = updated
-                .iter_mut()
-                .find(|line| line.id == id)
-                .ok_or_else(|| MoneyError::NotFound(format!("order line `{id}`")))?;
+            let index = find_line(updated.iter(), id, "order line", |line| {
+                (line.id.as_str(), &line.attributes)
+            })?;
+            let line = &mut updated[index];
             let left = line.quantity - line.refunded_quantity;
             if quantity == 0 || quantity > left {
                 return Err(MoneyError::invalid(format!(
@@ -298,7 +316,8 @@ impl Refundable {
             );
             line.refunded_quantity += quantity;
             refunded.push(RefundLine {
-                id: id.to_owned(),
+                id: line.id.clone(),
+                attributes: line.attributes.clone(),
                 quantity,
                 amount,
             });
@@ -347,6 +366,7 @@ impl Refundable {
                 covered += amount.minor();
                 lines.push(RefundLine {
                     id: line.id.clone(),
+                    attributes: line.attributes.clone(),
                     quantity: left,
                     amount,
                 });

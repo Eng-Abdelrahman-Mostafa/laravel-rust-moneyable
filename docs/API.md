@@ -241,7 +241,7 @@ otherwise `IdempotencyConflict`. `Refundable::new(paid)` / `Refundable::from_bre
 
 ## Carts — `money::cart` (feature `cart`)
 
-`Cart::new(id, currency)` with `add(LineItem)`, `update(id, qty)`, `remove`, `clear`, `merge`,
+`Cart::new(id, currency)` with `add(LineItem)`, `update(key, qty)`, `line(key)`, `remove(id or key)`, `clear`, `merge`,
 `customer`, `region`, `discount`, `shipping_rule(ShippingRule)`, `choose_shipping`, `fee`,
 `stacking`, `meta`; `apply_coupon(coupon, &pricer, &dyn CouponRedemptions).await`,
 `remove_coupon`; `price(&pricer) -> PriceBreakdown`; `shipping(&pricer) -> Option<ShippingQuote>`;
@@ -253,6 +253,12 @@ rates, metadata, created_at }` serializes to JSON for the order record; `checkou
 amount to charge; `checkout.release(&redemptions)` gives the coupons back when payment fails.
 `CartStore` (async): `MemoryCartStore`, `SessionCartStore::new(session)`, `CacheCartStore`,
 `DatabaseCartStore` (`money_carts`).
+Lines are keyed by id + attributes: `LineItem::key()` / `pricing::line_key(id, &attributes)` is the
+id, or `id?name=value&...` (sorted, `%?&=` percent-encoded) when there are attributes. `update`,
+`line` and `Refundable::refund_lines` take a key, or an id that only one line has (an id several
+lines share is `MoneyError::Invalid`, never "the first line"); `remove(id)` removes every line with
+the id, `remove(key)` one line. `PricedLine`, `RefundLineState` and `RefundLine` carry the
+`attributes` (omitted from JSON when empty) and a `key()`.
 
 ## Errors
 
