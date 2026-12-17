@@ -136,7 +136,7 @@ impl CouponRedemptions for MemoryRedemptions {
             code,
             customer: customer.map(str::to_owned),
             reference: reference.to_owned(),
-            redeemed_at: Timestamp::now(),
+            redeemed_at: crate::clock::now(),
         };
         list.push(redemption.clone());
         Ok(redemption)

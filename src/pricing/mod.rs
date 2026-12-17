@@ -343,8 +343,8 @@ impl Pricer {
         self
     }
 
-    /// Price at this moment (sale windows). Defaults to the system clock; pass
-    /// `laravel::now().timestamp()` in the application.
+    /// Price at this moment (sale windows). Defaults to now: `laravel::now()` inside the
+    /// application, the system clock outside.
     #[must_use]
     pub fn at(mut self, at: Timestamp) -> Self {
         self.at = Some(at);
@@ -461,7 +461,7 @@ impl Pricer {
     }
 
     fn now(&self) -> Timestamp {
-        self.at.unwrap_or_else(Timestamp::now)
+        self.at.unwrap_or_else(crate::clock::now)
     }
 
     fn day(&self) -> Date {

@@ -87,10 +87,10 @@ impl SalePrice {
         self
     }
 
-    /// Whether the sale runs at `at` (`None` for the system clock).
+    /// Whether the sale runs at `at` (`None` for now).
     #[must_use]
     pub fn is_active(&self, at: Option<Timestamp>) -> bool {
-        let at = at.unwrap_or_else(Timestamp::now);
+        let at = at.unwrap_or_else(crate::clock::now);
         self.starts_at.is_none_or(|start| at >= start) && self.ends_at.is_none_or(|end| at < end)
     }
 

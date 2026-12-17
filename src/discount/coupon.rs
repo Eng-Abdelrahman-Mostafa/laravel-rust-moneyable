@@ -204,7 +204,7 @@ impl Coupon {
         if !rules.active {
             return Err(CouponRejection::Inactive);
         }
-        let now = context.now.unwrap_or_else(Timestamp::now);
+        let now = context.now.unwrap_or_else(crate::clock::now);
         if rules.starts_at.is_some_and(|start| now < start) {
             return Err(CouponRejection::NotStarted);
         }
@@ -266,8 +266,8 @@ impl Coupon {
 pub struct CouponContext {
     /// The order subtotal (its currency is the order's).
     pub subtotal: Money,
-    /// The time of the check; `None` for the system clock (pass `laravel::now().timestamp()` in
-    /// the application so tests can move the clock).
+    /// The time of the check; `None` for now (the application clock inside the application, the
+    /// system clock outside).
     pub now: Option<Timestamp>,
     /// The customer, when signed in.
     pub customer: Option<String>,

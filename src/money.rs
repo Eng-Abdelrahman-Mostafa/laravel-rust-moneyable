@@ -430,6 +430,48 @@ impl Money {
             .try_fold(Money::zero(currency), |total, amount| total.add(amount))
     }
 
+    /// Split into `count` installments of equal whole amounts (in the currency's minor units),
+    /// with the remainder on the first or the last one.
+    ///
+    /// ```
+    /// use money::{Money, Remainder};
+    ///
+    /// let plan = Money::of("1000", "EGP")?.installments(3, Remainder::Last)?;
+    /// let text: Vec<String> = plan.iter().map(Money::to_string).collect();
+    /// assert_eq!(text, ["333.33 EGP", "333.33 EGP", "333.34 EGP"]);
+    /// # Ok::<_, money::MoneyError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`MoneyError::Invalid`] for zero installments.
+    pub fn installments(&self, count: usize, remainder: Remainder) -> Result<Vec<Money>> {
+        let parts = i64::try_from(count).map_err(|_| MoneyError::Overflow)?;
+        if parts == 0 {
+            return Err(MoneyError::invalid("at least one installment is needed"));
+        }
+        let each = self.amount / parts;
+        let rest = self.amount - each * parts;
+        let mut out = vec![Money::from_minor(each, self.currency); count];
+        let index = match remainder {
+            Remainder::First => 0,
+            Remainder::Last => count - 1,
+        };
+        out[index].amount += rest;
+        Ok(out)
+    }
+
+    /// Whether this payment covers `due` (is at least as much), at the currency's scale. A payment
+    /// in another currency never covers anything: it is an error, not `false`, so a mismatch
+    /// can't be read as "underpaid, ask again".
+    ///
+    /// # Errors
+    ///
+    /// [`MoneyError::CurrencyMismatch`].
+    pub fn covers(&self, due: &Money) -> Result<bool> {
+        Ok(self.compare(due)? != Ordering::Less)
+    }
+
     /// Split into `parts` amounts that differ by at most one minor unit and sum to `self`; the
     /// first amounts get the extra units.
     ///
@@ -585,6 +627,18 @@ impl<'de> Deserialize<'de> for Money {
             (None, None) => Err(D::Error::custom("money needs `amount` or `minor`")),
         }
     }
+}
+
+/// Which installment takes the remainder of an uneven split.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Remainder {
+    /// The first installment (collect the extra up front).
+    First,
+    /// The last installment.
+    #[default]
+    Last,
 }
 
 #[cfg(test)]
@@ -777,5 +831,29 @@ mod tests {
         let back =
             Money::from_decimal(&money.to_decimal(), Currency::KWD, Rounding::Unnecessary).unwrap();
         assert_eq!(back, money);
+    }
+
+    #[test]
+    fn installments_and_settlement() {
+        let total = Money::of("100", "EGP").unwrap();
+        let first = total.installments(3, Remainder::First).unwrap();
+        assert_eq!(
+            first.iter().map(Money::minor).collect::<Vec<_>>(),
+            vec![3334, 3333, 3333]
+        );
+        let last = total.installments(3, Remainder::Last).unwrap();
+        assert_eq!(
+            last.iter().map(Money::minor).collect::<Vec<_>>(),
+            vec![3333, 3333, 3334]
+        );
+        assert!(total.installments(0, Remainder::Last).is_err());
+        let negative = Money::from_minor(-100, Currency::EGP)
+            .installments(3, Remainder::Last)
+            .unwrap();
+        assert_eq!(negative.iter().map(Money::minor).sum::<i64>(), -100);
+        assert!(total.covers(&Money::of("99.99", "EGP").unwrap()).unwrap());
+        assert!(total.covers(&total).unwrap());
+        assert!(!total.covers(&Money::of("100.01", "EGP").unwrap()).unwrap());
+        assert!(total.covers(&Money::of("1", "USD").unwrap()).is_err());
     }
 }

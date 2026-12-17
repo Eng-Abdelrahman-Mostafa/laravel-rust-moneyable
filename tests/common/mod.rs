@@ -88,8 +88,22 @@ pub fn configure(backend: Backend) -> ApplicationBuilder {
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("DB_CONNECTION", backend.connection())
         .with_env("DATABASE_URL", backend.url())
+        .with_providers(|providers| {
+            providers.add(money::MoneyServiceProvider::new());
+        })
         .with_migrations(fixture_migrations())
         .refresh_database()
+}
+
+/// An application without a database, with the money provider and extra environment.
+pub fn plain(env: &[(&str, &str)]) -> ApplicationBuilder {
+    let mut builder = Application::configure().for_testing(env!("CARGO_MANIFEST_DIR"));
+    for (key, value) in env {
+        builder = builder.with_env(*key, *value);
+    }
+    builder.with_providers(|providers| {
+        providers.add(money::MoneyServiceProvider::new());
+    })
 }
 
 /// Run `test` once per available backend, each in a freshly booted application.
