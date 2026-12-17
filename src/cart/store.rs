@@ -271,12 +271,18 @@ mod database {
         pub async fn latest_for(&self, owner: &str) -> Result<Option<Cart>> {
             let (owner, now) = (owner.to_owned(), crate::clock::now());
             let tenant = self.scope.owner().key().to_owned();
-            let row = self.scope.run(db::query!(
-                "SELECT payload FROM money_carts WHERE tenant_id = {tenant} AND owner = {owner} AND (expires_at IS NULL OR expires_at > {now}) ORDER BY updated_at DESC, id DESC LIMIT 1"
-            )
-            .use_write_connection()
-            .select_one())
-            .await??;
+            // Built inside the scope: `db::query!` binds the default connection when it's called.
+            let row = self
+                .scope
+                .run(async move {
+                    db::query!(
+                        "SELECT payload FROM money_carts WHERE tenant_id = {tenant} AND owner = {owner} AND (expires_at IS NULL OR expires_at > {now}) ORDER BY updated_at DESC, id DESC LIMIT 1"
+                    )
+                    .use_write_connection()
+                    .select_one()
+                    .await
+                })
+                .await??;
             row.map(|row| read(&row.try_get::<String>("payload")?))
                 .transpose()
         }
@@ -291,12 +297,13 @@ mod database {
             let tenant = self.scope.owner().key().to_owned();
             Ok(self
                 .scope
-                .run(
+                .run(async move {
                     db::query!(
                         "DELETE FROM money_carts WHERE tenant_id = {tenant} AND expires_at IS NOT NULL AND expires_at <= {now}"
                     )
-                    .delete(),
-                )
+                    .delete()
+                    .await
+                })
                 .await??)
         }
     }
@@ -313,13 +320,14 @@ mod database {
             let tenant = self.scope.owner().key().to_owned();
             let row = self
                 .scope
-                .run(
+                .run(async move {
                     db::query!(
                         "SELECT payload FROM money_carts WHERE tenant_id = {tenant} AND id = {id} AND (expires_at IS NULL OR expires_at > {now})"
                     )
                     .use_write_connection()
-                    .select_one(),
-                )
+                    .select_one()
+                    .await
+                })
                 .await??;
             row.map(|row| read(&row.try_get::<String>("payload")?))
                 .transpose()
@@ -342,7 +350,7 @@ mod database {
                 None => None,
             };
             let tenant = self.scope.owner().key().to_owned();
-            self.scope.run(db::transaction(async move |tx: &mut Transaction<'_>| {
+            self.scope.run(async move { db::transaction(async move |tx: &mut Transaction<'_>| {
                 let updated = db::query!(
                     tx,
                     "UPDATE money_carts SET owner = {owner}, payload = {payload}, expires_at = {expires_at}, updated_at = {now} WHERE tenant_id = {tenant} AND id = {id}"
@@ -358,7 +366,7 @@ mod database {
                     .await?;
                 }
                 Ok(())
-            }))
+            }).await })
             .await??;
             Ok(())
         }
@@ -367,10 +375,11 @@ mod database {
             let id = id.to_owned();
             let tenant = self.scope.owner().key().to_owned();
             self.scope
-                .run(
+                .run(async move {
                     db::query!("DELETE FROM money_carts WHERE tenant_id = {tenant} AND id = {id}")
-                        .delete(),
-                )
+                        .delete()
+                        .await
+                })
                 .await??;
             Ok(())
         }

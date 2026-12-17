@@ -197,9 +197,36 @@ async fn enter_central<F: Future>(future: F) -> Result<F::Output> {
 }
 
 #[cfg(feature = "tenancy")]
+tokio::task_local! {
+    /// The tenant a bootstrapper is setting up (id, its connection), treated as current so a
+    /// bootstrapper that reads the tenant's tables doesn't enter (and bootstrap) it again.
+    static BOOTSTRAPPING: (String, Option<String>);
+}
+
+/// Run `future` while tenancy bootstraps `tenant` whose scope will use `connection`: inside it,
+/// [`Scope::Tenant`] of that tenant runs on `connection` instead of entering the tenant (which
+/// would run the bootstrappers again). For tenancy bootstrappers of this crate.
+#[cfg(feature = "tenancy")]
+pub(crate) async fn while_bootstrapping<F: Future>(
+    tenant: String,
+    connection: Option<String>,
+    future: F,
+) -> F::Output {
+    BOOTSTRAPPING.scope((tenant, connection), future).await
+}
+
+#[cfg(feature = "tenancy")]
 async fn enter_tenant<F: Future>(id: &str, future: F) -> Result<F::Output> {
     if tenancy::current_id().is_some_and(|current| current.to_string() == id) {
         return Ok(future.await);
+    }
+    if let Ok((tenant, connection)) = BOOTSTRAPPING.try_with(Clone::clone)
+        && tenant == id
+    {
+        return Ok(match connection {
+            Some(name) => laravel::db::manager().using_connection(name, future).await,
+            None => future.await,
+        });
     }
     let Some(tenancy) = tenancy_instance().await else {
         // One database, no tenancy service: the `tenant_id` column keeps owners apart.

@@ -259,7 +259,7 @@ mod database {
                 .map(|limit| i64::try_from(limit).unwrap_or(i64::MAX));
             let per_customer = coupon.rules.per_customer_limit;
             let tenant = self.scope.owner().key().to_owned();
-            self.scope.run(
+            self.scope.run(async move {
             db::transaction(async move |tx: &mut Transaction<'_>| -> laravel::Result<std::result::Result<Redemption, crate::MoneyError>> {
                 let now = laravel::now().timestamp();
                 // The counter row exists once; a concurrent insert of the same code loses on the
@@ -345,7 +345,8 @@ mod database {
                     reference: reference.clone(),
                     redeemed_at: now,
                 }))
-            }))
+            }).await
+            })
             .await??
         }
 
@@ -353,7 +354,7 @@ mod database {
             let code = Coupon::normalize(code);
             let reference = reference.to_owned();
             let tenant = self.scope.owner().key().to_owned();
-            let released = self.scope.run(db::transaction(async move |tx: &mut Transaction<'_>| {
+            let released = self.scope.run(async move { db::transaction(async move |tx: &mut Transaction<'_>| {
                 let deleted = db::query!(
                     tx,
                     "DELETE FROM money_coupon_redemptions WHERE tenant_id = {tenant} AND code = {code} AND reference = {reference}"
@@ -366,7 +367,7 @@ mod database {
                         .await?;
                 }
                 Ok(deleted > 0)
-            }))
+            }).await })
             .await??;
             Ok(released)
         }

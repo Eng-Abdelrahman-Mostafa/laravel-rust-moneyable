@@ -2085,6 +2085,7 @@ dependencies = [
  "async-trait",
  "bigdecimal",
  "laravel-rust",
+ "laravel-rust-database",
  "laravel-rust-tenants",
  "num-bigint 0.4.8",
  "num-integer",

@@ -8,7 +8,9 @@ use serde_json::Value;
 
 use crate::currency::CurrencyInfo;
 use crate::format::Locale;
+use crate::overrides::SettingsProviders;
 use crate::pricing::Pricer;
+use crate::scope::{Owner, Scope};
 use crate::tax::{TaxCharge, TaxPolicy, TaxRules, presets};
 use crate::{Currency, MoneyError, Result, Rounding};
 
@@ -196,15 +198,19 @@ impl MoneyConfig {
     }
 }
 
-/// The settings in effect: the configuration, overridden by the current tenant's `data.money`
-/// object when the `tenancy` feature is on.
+/// The settings in effect for an owner: the configuration, overridden by the
+/// [settings providers](crate::overrides) of group [`GROUP`] (`money`).
 ///
-/// A tenant's data may hold any of `currency`, `locale`, `rounding`, `prices_include_tax`,
-/// `tax_preset`, `tax_region` and `tax_registered`:
+/// The settings are `currency`, `locale`, `rounding`, `prices_include_tax`, `tax_preset`,
+/// `tax_region`, `tax_registered` and `tax_rules` (a list of [`TaxRule`](crate::TaxRule)s that
+/// replaces the preset):
 ///
 /// ```json
-/// { "money": { "currency": "SAR", "locale": "ar", "tax_preset": "sa_vat", "tax_region": "SA" } }
+/// { "currency": "SAR", "locale": "ar", "tax_preset": "sa_vat", "tax_region": "SA" }
 /// ```
+///
+/// [`MoneySettings::resolve`] reads them for any [`Scope`]; [`MoneySettings::current`] is the
+/// synchronous answer for the current scope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct MoneySettings {
@@ -222,7 +228,13 @@ pub struct MoneySettings {
     pub tax_region: Option<String>,
     /// Whether the seller is registered for tax.
     pub tax_registered: bool,
+    /// Custom tax rules replacing the preset's (a tenant's own taxes), `None` for the preset.
+    #[serde(default)]
+    pub tax_rules: Option<TaxRules>,
 }
+
+/// The settings group of this crate in [settings providers](crate::overrides).
+pub const GROUP: &str = "money";
 
 impl Default for MoneySettings {
     fn default() -> Self {
@@ -242,13 +254,64 @@ impl MoneySettings {
             tax_preset: config.tax_preset.clone(),
             tax_region: config.tax_region.clone(),
             tax_registered: config.tax_registered,
+            tax_rules: None,
         }
     }
 
-    /// The settings in effect now: the application's `MoneyConfig` (defaults outside an
-    /// application), then the current tenant's overrides.
+    /// The settings of `scope`'s owner: the application's `MoneyConfig`, then the central values
+    /// of the registered [`SettingsProviders`], then (for a tenant) the tenant's values except
+    /// centrally locked keys. Outside an application: defaults, then the tenant's `data.money`
+    /// with the `tenancy` feature.
+    ///
+    /// # Errors
+    ///
+    /// A provider's error, or [`MoneyError::Invalid`] naming a stored value that doesn't parse.
+    pub async fn resolve(scope: &Scope) -> Result<MoneySettings> {
+        let owner = scope.owner();
+        let (config, providers) = if crate::clock::in_app() {
+            let config = laravel::config()
+                .get::<MoneyConfig>()
+                .cloned()
+                .unwrap_or_default();
+            let providers = match laravel::container::resolve::<SettingsProviders>().await {
+                Ok(providers) => (*providers).clone(),
+                Err(_) => SettingsProviders::defaults(),
+            };
+            (config, providers)
+        } else {
+            (MoneyConfig::default(), SettingsProviders::defaults())
+        };
+        MoneySettings::resolve_with(&config, &providers, &owner).await
+    }
+
+    /// The settings of `owner` from an explicit configuration and providers.
+    ///
+    /// # Errors
+    ///
+    /// As [`MoneySettings::resolve`].
+    pub async fn resolve_with(
+        config: &MoneyConfig,
+        providers: &SettingsProviders,
+        owner: &Owner,
+    ) -> Result<MoneySettings> {
+        let mut settings = MoneySettings::from_config(config);
+        let overrides = providers.resolve(owner, GROUP).await?;
+        if !overrides.is_empty() {
+            settings.apply(&Value::Object(overrides))?;
+        }
+        Ok(settings)
+    }
+
+    /// The settings in effect now, without waiting: inside a tenant scope, what
+    /// [`SettingsBootstrapper`] resolved when the scope started; otherwise the application's
+    /// `MoneyConfig` (defaults outside an application), then the current tenant's `data.money`.
+    /// Use [`MoneySettings::resolve`] for database-backed central values.
     #[must_use]
     pub fn current() -> MoneySettings {
+        #[cfg(feature = "tenancy")]
+        if let Some(settings) = tenancy::scoped::<MoneySettings>() {
+            return (*settings).clone();
+        }
         let config = if crate::clock::in_app() {
             laravel::config()
                 .get::<MoneyConfig>()
@@ -321,14 +384,27 @@ impl MoneySettings {
         if let Some(value) = flag("tax_registered")? {
             next.tax_registered = value;
         }
+        match object.get("tax_rules") {
+            None => {}
+            Some(Value::Null) => next.tax_rules = None,
+            Some(rules) => {
+                next.tax_rules =
+                    Some(serde_json::from_value(rules.clone()).map_err(|error| {
+                        MoneyError::invalid(format!("money.tax_rules: {error}"))
+                    })?);
+            }
+        }
         *self = next;
         Ok(())
     }
 
-    /// The tax rules of the preset.
+    /// The tax rules: the custom `tax_rules` when set, else the preset's.
     #[must_use]
     pub fn tax_rules(&self) -> TaxRules {
-        presets::by_name(&self.tax_preset).unwrap_or_default()
+        match &self.tax_rules {
+            Some(rules) => rules.clone(),
+            None => presets::by_name(&self.tax_preset).unwrap_or_default(),
+        }
     }
 
     /// The tax policy.
@@ -356,6 +432,58 @@ impl MoneySettings {
             Some(region) => pricer.region(region.clone()),
             None => pricer,
         }
+    }
+}
+
+/// A laravel-rust-tenants bootstrapper that resolves the tenant's [`MoneySettings`] (every
+/// provider, database ones included) when a tenant scope starts, so the synchronous
+/// [`MoneySettings::current`] sees them. `tenancy` feature.
+///
+/// Register it after the database bootstrapper:
+/// `builder.default_bootstrappers().bootstrapper(money::settings::SettingsBootstrapper::new())`.
+/// When the settings can't be read (a tenant database without the settings table yet, while
+/// `tenants:migrate` creates it) the scope still starts; `current()` then falls back to the
+/// configuration and the tenant's `data.money`, and a warning is logged.
+#[cfg(feature = "tenancy")]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SettingsBootstrapper;
+
+#[cfg(feature = "tenancy")]
+impl SettingsBootstrapper {
+    /// The bootstrapper.
+    #[must_use]
+    pub fn new() -> SettingsBootstrapper {
+        SettingsBootstrapper
+    }
+}
+
+#[cfg(feature = "tenancy")]
+#[async_trait::async_trait]
+impl tenancy::Bootstrapper for SettingsBootstrapper {
+    fn name(&self) -> &'static str {
+        "money_settings"
+    }
+
+    async fn bootstrap(
+        &self,
+        tenant: &tenancy::Tenant,
+        scope: &mut tenancy::Scope,
+    ) -> tenancy::Result<()> {
+        let id = tenant.id.to_string();
+        let connection = scope.connection().map(str::to_owned);
+        let resolved = crate::scope::while_bootstrapping(
+            id.clone(),
+            connection,
+            MoneySettings::resolve(&Scope::Tenant(id.clone())),
+        )
+        .await;
+        match resolved {
+            Ok(settings) => scope.insert(settings),
+            Err(error) => {
+                tracing::warn!(tenant = %id, %error, "could not resolve the tenant's money settings; using the configuration");
+            }
+        }
+        Ok(())
     }
 }
 

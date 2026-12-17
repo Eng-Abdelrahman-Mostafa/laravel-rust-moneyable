@@ -120,3 +120,131 @@ where
         app.scope(async || test(backend).await).await;
     }
 }
+
+/// Applications with laravel-rust-tenants: a fresh central database `lrt_<label>_<run>` on a
+/// backend, an isolation mode, the money tables migrated centrally and (with database isolation)
+/// into every tenant database.
+#[cfg(feature = "tenancy")]
+pub mod tenancy_app {
+    use laravel::Application;
+    use money::overrides::DatabaseSettings;
+    use tenancy::{Tenancy, TenancyConfig, TenancyServiceProvider, Tenant};
+
+    use super::{Backend, env};
+
+    /// This run's SQLite directory.
+    pub fn sqlite_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("money_lrt_{}", tenancy::testing::run_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn url(backend: Backend, database: &str) -> String {
+        match backend {
+            Backend::Sqlite => format!(
+                "sqlite://{}/{database}.sqlite?mode=rwc",
+                sqlite_dir().display()
+            ),
+            Backend::Postgres => format!(
+                "{}/{database}",
+                env("MONEY_TEST_POSTGRES_URL")
+                    .unwrap()
+                    .trim_end_matches('/')
+            ),
+            Backend::Mysql => format!(
+                "{}/{database}",
+                env("MONEY_TEST_MYSQL_URL").unwrap().trim_end_matches('/')
+            ),
+        }
+    }
+
+    /// The tenant migrations: the money tables and the settings table.
+    pub fn tenant_migrations() -> laravel::db::Migrations {
+        let mut migrations = money::migrations::tenant();
+        migrations.add(money::migrations::settings_table());
+        migrations
+    }
+
+    /// Run `test` in an application on `backend` with `isolation` (`none` or `database`);
+    /// `settings` is the money settings provider (none: the defaults).
+    pub async fn run<F, Fut>(
+        backend: Backend,
+        isolation: &str,
+        label: &str,
+        settings: Option<DatabaseSettings>,
+        tenant_migrations: Option<fn() -> laravel::db::Migrations>,
+        test: F,
+    ) where
+        F: FnOnce(Tenancy) -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
+        eprintln!("{label}: {backend:?}, TENANCY_ISOLATION={isolation}");
+        let label = format!("{label}_{}", backend.connection());
+        let central = tenancy::testing::database_name(&label);
+        let per_tenant = isolation != "none";
+        let app = Application::configure()
+            .for_testing(env!("CARGO_MANIFEST_DIR"))
+            .with_env("DB_CONNECTION", backend.connection())
+            .with_env("DATABASE_URL", url(backend, &central))
+            .with_env("CACHE_STORE", "memory")
+            .with_env("QUEUE_CONNECTION", "sync")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_env("TENANCY_ISOLATION", isolation)
+            .with_env("TENANCY_CENTRAL_DOMAINS", "central.test")
+            .with_config({
+                let label = label.clone();
+                move |config, _| {
+                    tenancy::testing::configure(config.section_mut::<TenancyConfig>(), &label);
+                }
+            })
+            .with_providers(move |providers| {
+                providers.add(TenancyServiceProvider::new().bootstrappers(move |builder| {
+                    let builder = builder
+                        .default_bootstrappers()
+                        .bootstrapper(money::settings::SettingsBootstrapper::new());
+                    if per_tenant {
+                        builder.tenant_migrations(
+                            tenant_migrations.map_or_else(self::tenant_migrations, |make| make()),
+                        )
+                    } else {
+                        builder
+                    }
+                }));
+                let mut money = money::MoneyServiceProvider::new().without_migrations();
+                if let Some(settings) = settings.clone() {
+                    money = money.settings(money::overrides::TenantDataSettings::new());
+                    money = money.settings(settings);
+                }
+                providers.add(money);
+            })
+            .create();
+        app.scope(async || {
+            let tenancy = Tenancy::current_instance().await.unwrap();
+            let admin = tenancy.admin();
+            admin.drop_database(&central).await.unwrap();
+            admin.create_database(&central).await.unwrap();
+            let mut migrations = tenancy::migrations::central();
+            migrations.add(money::migrations::central());
+            migrations.add(money::migrations::settings_table());
+            tenancy::testing::fresh_central(&tenancy, &migrations)
+                .await
+                .unwrap();
+            test(tenancy.clone()).await;
+            tenancy.registry().flush_idle();
+            for tenant in tenancy.store().all(None).await.unwrap_or_default() {
+                let _ = tenancy::testing::teardown(&tenancy, &tenant).await;
+            }
+            laravel::db::manager().disconnect(&tenancy.central_connection());
+            admin.drop_database(&central).await.unwrap();
+        })
+        .await;
+    }
+
+    /// Provision a tenant.
+    pub async fn provision(tenancy: &Tenancy, tenant: Tenant) -> Tenant {
+        tenancy::provision::Provisioner::new(tenancy.clone())
+            .provision(tenant)
+            .await
+            .unwrap()
+    }
+}
