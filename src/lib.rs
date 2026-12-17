@@ -41,7 +41,9 @@ pub use rounding::Rounding;
 pub use settings::{MoneyConfig, MoneySettings};
 pub use tax::{Tax, TaxPolicy, TaxRule, TaxRules};
 
-/// Every code example in the README, compiled (and run where it can) as a doctest.
-#[cfg(doctest)]
+/// Every code example in the README, compiled (and run where it can) as a doctest. The examples
+/// use the cart and the database, so they are checked when those features are on
+/// (`cargo test --doc --all-features`).
+#[cfg(all(doctest, feature = "cart", feature = "database"))]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeDoctests;
