@@ -14,6 +14,7 @@ mod error;
 pub mod fee;
 pub mod format;
 pub mod fx;
+pub mod ledger;
 #[cfg(feature = "database")]
 pub mod migrations;
 mod money;
