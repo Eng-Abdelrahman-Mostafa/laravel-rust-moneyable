@@ -1,0 +1,46 @@
+[package]
+name = "laravel-rust-money"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Exact money for Laravel Rust: currencies, locale-aware formatting, rounding, allocation, taxes, discounts and coupons, currency conversion, price breakdowns, carts and ledgers."
+license = "MIT"
+authors = ["Eng-Abdelrahman-Mostafa"]
+readme = "README.md"
+repository = "https://github.com/Eng-Abdelrahman-Mostafa/laravel-rust-money"
+keywords = ["laravel", "money", "currency", "tax", "cart"]
+categories = ["web-programming", "finance", "database"]
+include = ["src/**", "database/**", "build.rs", "Cargo.toml", "README.md", "LICENSE", "CHANGELOG.md"]
+
+[lib]
+name = "money"
+
+[features]
+default = []
+# Shopping carts, their stores and checkout snapshots.
+cart = []
+# Database support (column mapping, the rate, cart, coupon and ledger tables and stores). Internal:
+# enable it through a backend feature, the framework needs a driver.
+database = ["laravel-rust/database"]
+postgres = ["database", "laravel-rust/database-postgres", "tenancy?/postgres"]
+mysql = ["database", "laravel-rust/database-mysql", "tenancy?/mysql"]
+sqlite = ["database", "laravel-rust/database-sqlite", "tenancy?/sqlite"]
+# Per-tenant currency, locale and tax settings through laravel-rust-tenants (which needs the
+# database layer; pick a backend feature too).
+tenancy = ["dep:tenancy", "database"]
+
+[dependencies]
+laravel-rust = { version = "=0.3.0", default-features = false }
+async-trait = "0.1"
+bigdecimal = "0.4"
+num-bigint = "0.4"
+num-integer = "0.1"
+num-traits = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tenancy = { package = "laravel-rust-tenants", version = "0.4", default-features = false, optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
